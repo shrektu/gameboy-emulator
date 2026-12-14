@@ -1,6 +1,6 @@
 # Architecture
 
-Status: proposed on 2026-12-14, not yet approved. Only `crates/gb-core` exists, as an empty crate.
+Status: approved on 2026-12-14. Only `crates/gb-core` exists.
 
 ## Goals
 
@@ -30,7 +30,7 @@ different target with different profiles. It depends on `gb-core` by path.
 | Module | Responsibility |
 | --- | --- |
 | `machine` | `GameBoy`, the only public entry point: construction, `run_frame`, `step`, input, save RAM |
-| `cpu` | SM83 interpreter, generic over a `Bus` trait (`read`, `write`, `tick`); knows nothing else |
+| `cpu` | SM83 interpreter, generic over a `Bus` trait (`read`, `write`, `idle`, pending interrupts); knows nothing else |
 | `bus` | memory map and I/O register dispatch; owns the peripherals; implements `cpu::Bus` |
 | `cartridge` | header parsing and mappers (ROM only, MBC1, MBC2, MBC3 with RTC, MBC5) |
 | `ppu` | LCD mode state machine, scanline renderer, STAT and VBlank interrupts |
@@ -56,8 +56,8 @@ different target with different profiles. It depends on `gb-core` by path.
 
 ### Timing
 
-- The unit of time is the T-cycle (4.194304 MHz). The CPU works in M-cycles: every bus access calls
-  `Bus::tick`, which advances the timer, the PPU and the serial port by 4 T-cycles.
+- The unit of time is the T-cycle (4.194304 MHz). The CPU works in M-cycles: every `read`, `write` and
+  `idle` of the `Bus` is one M-cycle and advances the timer, the PPU and the serial port by 4 T-cycles.
 - The PPU keeps mode timing, LY and STAT interrupts exact to the dot, and draws a whole scanline at once
   when mode 3 ends. A pixel-FIFO renderer can later replace the scanline renderer inside `ppu` without
   touching any other module.
@@ -80,7 +80,7 @@ unsupported mapper, or a RAM buffer smaller than the header asks for is rejected
   further one needs a reason written in the pull request.
 - Inside `gb-core`: `cpu` imports nothing but its own `Bus` trait. The peripherals (`cartridge`, `ppu`,
   `apu`, `timer`, `joypad`, `serial`) do not import each other; `bus` wires them and carries interrupt
-  requests between them. Only `machine` is public.
+  requests between them. Only `GameBoy` (from `machine`) and the cartridge header types `CartridgeHeader` and `CartridgeError` are public.
 - Hosts depend on `gb-core` and never on each other.
 - `gb-console` depends on `gb-core` and on the `embedded-hal`, `embedded-hal-async` and
   `embedded-graphics` traits, never on a HAL crate. Board crates depend on `gb-console` and one HAL.
@@ -99,8 +99,8 @@ unsupported mapper, or a RAM buffer smaller than the header asks for is rejected
 
 - Tests drive `GameBoy` through its public API with test ROMs: blargg (text from the serial port),
   mooneye (register signature at `LD B,B`), `dmg-acid2` and `cgb-acid2` (frame compared with the
-  reference image). The ROMs come from the `c-sp/game-boy-test-roms` release and are downloaded by a
-  script.
+  reference image). The ROMs come from the `c-sp/game-boy-test-roms` release and are downloaded by
+  `scripts/fetch-test-roms.sh`.
 - The CPU alone is checked against the SingleStepTests `sm83` JSON vectors, using a `Bus` that records
   every cycle.
 - A module gets its tests after it works as a whole.

@@ -1,0 +1,60 @@
+---
+tags: [project, glossary]
+updated: 2026-12-14
+---
+
+# Glossary
+
+Part of [[Home]]. Terms as used in this project. Entries marked (derived) are computed from constants in the
+code.
+
+- **DMG**: the original Game Boy hardware generation; the first target of the project ([[Goals]]).
+- **CGB**: Game Boy Color; in scope as milestone M11, behind a cargo feature ([[Roadmap]]).
+- **SM83**: the CPU core of the Game Boy; the instruction set tested by the SingleStepTests `sm83` vectors
+  ([[SM83 CPU]], [[cpu module]]).
+- **T-cycle** (dot): one tick of the 4.194304 MHz clock; the unit of time in the core
+  ([[gb-core overview]]).
+- **M-cycle**: one machine cycle, 4 T-cycles. Every `read`, `write` and `idle` of the `Bus` trait is one
+  M-cycle ([[bus module]]).
+- **Bus** (trait): `cpu::Bus`, the interface the CPU uses to touch memory, spend idle cycles and see
+  interrupts ([[cpu module]]).
+- **SystemBus**: the concrete bus that owns RAM and the peripherals ([[bus module]]).
+- **MBC**: memory bank controller, the mapper chip on a cartridge that switches ROM and RAM banks
+  ([[MBC1]], [[cartridge module]]).
+- **MBC1**: the first mapper; the only one implemented after M1.
+- **ROM only**: a cartridge with no mapper.
+- **PPU**: pixel processing unit, the video hardware ([[PPU timing]], [[ppu module]]).
+- **APU**: audio processing unit; planned for M6, not present in the code.
+- **LCDC**: LCD control register at 0xFF40; bit 7 turns the LCD on.
+- **LY**: the current scanline register at 0xFF44; counts 0 to 153.
+- **LYC**: the LY compare register at 0xFF45; the comparison is not implemented after M1.
+- **STAT**: LCD status register at 0xFF41; its mode bits and interrupt sources are not implemented after M1.
+- **OAM**: object attribute memory, 160 bytes at 0xFE00 to 0xFE9F, holds sprite data.
+- **VRAM**: video RAM, 8 KiB at 0x8000 to 0x9FFF.
+- **WRAM**, **HRAM**: work RAM (8 KiB at 0xC000) and high RAM (127 bytes at 0xFF80 to 0xFFFE) ([[Memory map]]).
+- **Echo RAM**: the mirror of WRAM at 0xE000 to 0xFDFF.
+- **Open bus**: the value read from an address nothing drives; the code returns 0xFF.
+- **IF / IE**: interrupt flag (0xFF0F) and interrupt enable (0xFFFF) registers ([[Interrupts]]).
+- **IME**: interrupt master enable, the CPU-internal flag that gates interrupt dispatch.
+- **EI delay**: `EI` sets IME only after the instruction that follows it ([[SM83 CPU]]).
+- **HALT**: instruction that stops the CPU until an interrupt is pending.
+- **HALT bug**: when HALT runs with IME off and an interrupt already pending, the CPU does not halt and the
+  next opcode byte is read twice (the PC fails to increment once) ([[SM83 CPU]]).
+- **STOP**: instruction 0x10; in this core modelled like HALT after consuming one extra byte, without a DIV reset.
+- **Cancelled dispatch**: an interrupt dispatch whose PC push overwrote IE and left nothing pending; the CPU jumps to 0x0000 (`CANCELLED_DISPATCH_VECTOR`) ([[SM83 CPU]]).
+- **VBlank**: the period of lines 144 to 153 when nothing is drawn; its interrupt is raised when LY becomes
+  144 ([[PPU timing]]).
+- **DIV / TIMA / TMA / TAC**: the timer registers at 0xFF04 to 0xFF07 ([[Timer]]).
+- **Falling-edge rule**: TIMA increments when the selected bit of the internal counter ANDed with the enable
+  bit goes from 1 to 0, so DIV and TAC writes can cause increments.
+- **SB / SC**: serial data and serial control registers at 0xFF01 and 0xFF02 ([[Serial port]]).
+- **Post-boot state**: register and I/O values after the boot ROM finished; the core starts in this state
+  ([[ADR-0007 Post-boot state instead of a boot ROM]]).
+- **Scanline sink**: the planned `VideoSink` that receives each finished line ([[ADR-0005 No framebuffer in the core]]).
+- **Frame** (derived): 154 lines x 456 T-cycles = 70,224 T-cycles.
+- **SingleStepTests**: JSON vectors per opcode with a per-M-cycle bus trace ([[Test suites]]).
+- **blargg**, **mooneye**, **acid2**: families of test ROMs ([[Test suites]]).
+- **HAL**: hardware abstraction layer of an MCU (embassy-rp, embassy-stm32).
+- **Embassy**: async embedded framework used for the firmware plan ([[Toolchain and crates]]).
+- **RP2350 / RP2040 / STM32H7**: candidate microcontrollers ([[MCU performance]]).
+- **ADR**: architecture decision record, the notes under Decisions.

@@ -1,0 +1,148 @@
+use core::ops::{Deref, DerefMut};
+
+use crate::cartridge::{Cartridge, RAM_END, RAM_START, ROM_END};
+use crate::cpu::Bus;
+use crate::interrupts::{Interrupt, InterruptController};
+use crate::ppu::Ppu;
+use crate::serial::Serial;
+use crate::timer::Timer;
+
+const WRAM_SIZE: usize = 8 * 1024;
+const HRAM_SIZE: usize = 127;
+const T_CYCLES_PER_M_CYCLE: u8 = 4;
+const OPEN_BUS: u8 = 0xFF;
+const UNUSABLE_OAM_VALUE: u8 = 0x00;
+
+const VRAM_START: u16 = 0x8000;
+const VRAM_END: u16 = 0x9FFF;
+const WRAM_START: u16 = 0xC000;
+const WRAM_END: u16 = 0xDFFF;
+const ECHO_START: u16 = 0xE000;
+const ECHO_END: u16 = 0xFDFF;
+const OAM_START: u16 = 0xFE00;
+const OAM_END: u16 = 0xFE9F;
+const UNUSABLE_START: u16 = 0xFEA0;
+const UNUSABLE_END: u16 = 0xFEFF;
+const SERIAL_SB: u16 = 0xFF01;
+const SERIAL_SC: u16 = 0xFF02;
+const TIMER_DIV: u16 = 0xFF04;
+const TIMER_TIMA: u16 = 0xFF05;
+const TIMER_TMA: u16 = 0xFF06;
+const TIMER_TAC: u16 = 0xFF07;
+const REG_IF: u16 = 0xFF0F;
+const PPU_START: u16 = 0xFF40;
+const PPU_END: u16 = 0xFF4B;
+const HRAM_START: u16 = 0xFF80;
+const HRAM_END: u16 = 0xFFFE;
+const REG_IE: u16 = 0xFFFF;
+
+pub(crate) struct SystemBus<R, S> {
+    cartridge: Cartridge<R, S>,
+    wram: [u8; WRAM_SIZE],
+    hram: [u8; HRAM_SIZE],
+    interrupts: InterruptController,
+    timer: Timer,
+    serial: Serial,
+    ppu: Ppu,
+    t_cycles: u64,
+}
+
+impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
+    pub(crate) fn new(cartridge: Cartridge<R, S>) -> SystemBus<R, S> {
+        SystemBus {
+            cartridge,
+            wram: [0; WRAM_SIZE],
+            hram: [0; HRAM_SIZE],
+            interrupts: InterruptController::new_dmg(),
+            timer: Timer::new_dmg(),
+            serial: Serial::new(),
+            ppu: Ppu::new_dmg(),
+            t_cycles: 0,
+        }
+    }
+
+    pub(crate) fn t_cycles(&self) -> u64 {
+        self.t_cycles
+    }
+
+    pub(crate) fn take_serial_output(&mut self) -> Option<u8> {
+        self.serial.take_output()
+    }
+
+    pub(crate) fn cartridge_ram(&self) -> &[u8] {
+        self.cartridge.ram()
+    }
+
+    fn tick_m_cycle(&mut self) {
+        self.t_cycles = self.t_cycles.wrapping_add(u64::from(T_CYCLES_PER_M_CYCLE));
+        if self.timer.tick(T_CYCLES_PER_M_CYCLE) {
+            self.interrupts.request(Interrupt::TIMER);
+        }
+        if self.serial.tick(T_CYCLES_PER_M_CYCLE) {
+            self.interrupts.request(Interrupt::SERIAL);
+        }
+        if self.ppu.tick(T_CYCLES_PER_M_CYCLE) {
+            self.interrupts.request(Interrupt::VBLANK);
+        }
+    }
+}
+
+impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> Bus for SystemBus<R, S> {
+    fn read(&mut self, address: u16) -> u8 {
+        self.tick_m_cycle();
+        match address {
+            0x0000..=ROM_END | RAM_START..=RAM_END => self.cartridge.read(address),
+            VRAM_START..=VRAM_END => self.ppu.read_vram(address - VRAM_START),
+            WRAM_START..=WRAM_END => self.wram[usize::from(address - WRAM_START)],
+            ECHO_START..=ECHO_END => self.wram[usize::from(address - ECHO_START)],
+            OAM_START..=OAM_END => self.ppu.read_oam(address - OAM_START),
+            UNUSABLE_START..=UNUSABLE_END => UNUSABLE_OAM_VALUE,
+            SERIAL_SB => self.serial.read_sb(),
+            SERIAL_SC => self.serial.read_sc(),
+            TIMER_DIV => self.timer.read_div(),
+            TIMER_TIMA => self.timer.read_tima(),
+            TIMER_TMA => self.timer.read_tma(),
+            TIMER_TAC => self.timer.read_tac(),
+            REG_IF => self.interrupts.read_if(),
+            PPU_START..=PPU_END => self.ppu.read_register(address),
+            HRAM_START..=HRAM_END => self.hram[usize::from(address - HRAM_START)],
+            REG_IE => self.interrupts.read_ie(),
+            _ => OPEN_BUS,
+        }
+    }
+
+    fn write(&mut self, address: u16, value: u8) {
+        self.tick_m_cycle();
+        match address {
+            0x0000..=ROM_END | RAM_START..=RAM_END => self.cartridge.write(address, value),
+            VRAM_START..=VRAM_END => self.ppu.write_vram(address - VRAM_START, value),
+            WRAM_START..=WRAM_END => self.wram[usize::from(address - WRAM_START)] = value,
+            ECHO_START..=ECHO_END => self.wram[usize::from(address - ECHO_START)] = value,
+            OAM_START..=OAM_END => self.ppu.write_oam(address - OAM_START, value),
+            UNUSABLE_START..=UNUSABLE_END => {}
+            SERIAL_SB => self.serial.write_sb(value),
+            SERIAL_SC => self.serial.write_sc(value),
+            TIMER_DIV => self.timer.write_div(),
+            TIMER_TIMA => self.timer.write_tima(value),
+            TIMER_TMA => self.timer.write_tma(value),
+            TIMER_TAC => self.timer.write_tac(value),
+            REG_IF => self.interrupts.write_if(value),
+            PPU_START..=PPU_END => self.ppu.write_register(address, value),
+            HRAM_START..=HRAM_END => self.hram[usize::from(address - HRAM_START)] = value,
+            REG_IE => self.interrupts.write_ie(value),
+            _ => {}
+        }
+    }
+
+    fn idle(&mut self) {
+        self.tick_m_cycle();
+    }
+
+    fn pending_interrupts(&self) -> u8 {
+        self.interrupts.pending()
+    }
+
+    fn acknowledge_interrupt(&mut self, mask: u8) {
+        self.interrupts.acknowledge(mask);
+    }
+}
