@@ -1,0 +1,9 @@
+/target
+/test-roms
+/roms
+*.gb
+*.gbc
+*.sav
+node_modules
+dist
+pkg

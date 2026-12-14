@@ -1,0 +1,56 @@
+# gameboy-emulator
+
+A Game Boy emulator written in Rust around one portable core: the same `no_std` crate runs on the
+desktop, in the browser (WebAssembly) and on a handheld built on a microcontroller (RP2350 first,
+STM32H7 second).
+
+Status: repository skeleton. Nothing is emulated yet.
+
+## Layout
+
+| Path | What | State |
+| --- | --- | --- |
+| `crates/gb-core` | emulation core (`no_std`, no allocator, no unsafe) | skeleton |
+| `apps/gb-desktop` | desktop app and debugger (eframe/egui, cpal, gilrs) | planned |
+| `apps/gb-web` | WebAssembly library and demo page (wasm-bindgen, TypeScript) | planned |
+| `firmware/gb-console` | board-independent handheld firmware (Embassy, embedded-hal) | planned |
+| `firmware/boards/*` | one thin binary per board | planned |
+| `hardware/` | handheld PCB (KiCad) | planned |
+
+The design and its rules are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Build
+
+The toolchain and the cross targets are pinned in `rust-toolchain.toml`; `rustup toolchain install`
+fetches them.
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo build -p gb-core --target thumbv6m-none-eabi
+cargo build -p gb-core --target thumbv8m.main-none-eabihf
+cargo build -p gb-core --target wasm32-unknown-unknown
+```
+
+## Roadmap
+
+- [x] M0: repository skeleton and CI
+- [ ] M1: cartridge (ROM only, MBC1), bus, SM83 CPU; passes blargg `cpu_instrs` and the SingleStepTests
+- [ ] M2: timer, interrupts, joypad, serial; passes blargg `instr_timing`, `mem_timing` and the mooneye timer tests
+- [ ] M3: DMG PPU; passes `dmg-acid2`
+- [ ] M4: speed measurement of the headless core on RP2350 and RP2040 dev boards; picks the handheld MCU
+- [ ] M5: desktop app with video, input and battery saves
+- [ ] M6: APU and audio-paced timing; passes blargg `dmg_sound`
+- [ ] M7: MBC2, MBC3 with RTC, MBC5
+- [ ] M8: browser build
+- [ ] M9: debugger in the desktop app
+- [ ] M10: handheld firmware on a dev board with LCD, I2S audio, SD card and ROM menu
+- [ ] M11: Game Boy Color; passes `cgb-acid2`
+- [ ] M12: save states and link cable
+- [ ] M13: handheld PCB
+
+## ROMs
+
+The repository contains no commercial ROMs and no Nintendo boot ROM, and none will be added. Test ROMs
+are downloaded, never committed.
