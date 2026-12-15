@@ -27,7 +27,8 @@ CPU exact to the M-cycle with a scanline PPU renderer. Concretely (`docs/ARCHITE
 - The unit of time is the T-cycle (4.194304 MHz). Every `read`, `write` and `idle` of the `Bus` trait is one
   M-cycle and advances the timer, the PPU and the serial port by 4 T-cycles ([[bus module]]).
 - The PPU keeps mode timing, LY and STAT interrupts exact to the dot and draws a whole scanline at once when
-  mode 3 ends (planned; M1 has only the line counter, see [[PPU timing]]).
+  mode 3 ends (implemented in M3; see [[PPU timing]] and [[PPU rendering]]). Mid-line register writes therefore
+  have no effect on the current line, which is accepted.
 - The APU is not ticked; it catches up when one of its registers is accessed and at the end of a frame.
 - A pixel-FIFO renderer can replace the scanline renderer inside `ppu` without touching other modules.
 

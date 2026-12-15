@@ -5,9 +5,9 @@ updated: 2026-12-15
 
 # Test results
 
-Part of [[Home]]. Suite descriptions: [[Test suites]]. Status for the M2 work on
-`feature/m2-timing-dma-joypad` (uncommitted, 2026-12-15), as reported by the coordinator; the tests were not
-re-run while updating this vault. M1 is merged (PR #1, CI green).
+Part of [[Home]]. Suite descriptions: [[Test suites]]. Status for the M3 work on `feature/m3-ppu`
+(uncommitted, 2026-12-15), as reported by the coordinator; the tests were not re-run while updating this vault.
+M1 and M2 are merged (PR #1 and PR #2).
 
 ## Status per suite
 
@@ -18,18 +18,23 @@ re-run while updating this vault. M1 is merged (PR #1, CI green).
 | blargg instr_timing | Pass | 1 of 1 (new in M2) |
 | blargg mem_timing | Pass | 4 of 4: three individual ROMs and the combined ROM (new in M2) |
 | mooneye timer | Pass | 13 of 13 (9 passed before M2, the TIMA reload ROMs need the M2 timer) |
-| mooneye interrupts and instruction timing | Pass | 30 ROMs, list in `tests/mooneye.rs` ([[Test suites]]), including `interrupts/ie_push` |
+| mooneye interrupts and instruction timing | Pass | 32 ROMs, list in `tests/mooneye.rs` ([[Test suites]]), including `interrupts/ie_push`, `di_timing-GS` and `halt_ime1_timing2-GS` (the last two moved here from the Not targeted rows when M3 fixed VBlank timing and the HALT exit) |
 | mooneye OAM DMA | Pass | 5 of 5 |
 | joypad (own ROMs) | Pass | 3 of 3 |
-| mooneye `di_timing-GS`, `halt_ime1_timing2-GS` | Not targeted | need exact VBlank timing, moved to M3 |
+| mooneye ppu | Pass | 9 of 9 (new in M3): `hblank_ly_scx_timing-GS`, `intr_1_2_timing-GS`, `intr_2_0_timing`, `intr_2_mode0_timing`, `intr_2_mode3_timing`, `intr_2_oam_ok_timing`, `stat_irq_blocking`, `stat_lyc_onoff`, `vblank_stat_intr-GS` |
+| mooneye ppu (not required) | Fail | `ppu/intr_2_mode0_timing_sprites`, `ppu/lcdon_timing-GS`, `ppu/lcdon_write_timing-GS` |
+| screenshot dmg-acid2 | Pass | matches the reference at frame 8 (new in M3) |
+| screenshot blargg halt_bug | Pass | matches at frame 104 |
+| screenshot blargg mem_timing-2 | Pass | matches at frame 164 |
+| `skip_frame` test | Pass | 60 skipped frames then a rendered frame equals the dmg-acid2 reference |
 | mooneye `oam_dma/sources-GS` | Not targeted | needs MBC5, moved to M7 |
 | mooneye `boot_div-*`, `boot_hwio-*`, `boot_regs` for dmg0, mgb, sgb | Not targeted | APU register reads (M6) or other models; the core models the DMG ABC post-boot state |
-| dmg-acid2 | Not run | M3 |
 | blargg dmg_sound | Not run | M6 |
 | cgb-acid2 | Not run | M11 |
 
-The whole suite runs in about 4 s. Quality gates for M2: aislop 100/100, dupehound 0.0 percent duplicates.
-CI for M1 was green on `master` (PR #1). Open question: CI state of the M2 branch (record after the first push).
+Quality gates for M3: aislop 100/100, dupehound 0.0 percent duplicates. The suite runtime after M3 was not
+reported (it was about 4 s after M2). CI was green for M1 (PR #1); the M2 PR #2 merged. Open question: CI state
+of the M3 branch (record after the first push).
 
 Recon before M2 (M1 core against candidate ROMs, probe program outside the repo): passing already were blargg
 `instr_timing` and `mem_timing`, 9 of 13 mooneye timer ROMs and most mooneye interrupt ROMs; failing were the
@@ -37,9 +42,15 @@ TIMA reload delay (4 timer ROMs), `ie_push` and about 12 instruction-timing ROMs
 `di_timing-GS` and `halt_ime1_timing2-GS` passed before M2 only because two errors cancelled (VBlank requested
 too early, interrupts sampled too late).
 
+M3 calibrations, each with its test (details in [[PPU timing]] and [[ADR-0008 HALT exit without an extra fetch cycle]]):
+the HALT exit without an extra fetch cycle (fixed `di_timing-GS`, `halt_ime1_timing2-GS`, all `intr_2_*` and
+`intr_1_2_timing-GS`); the STAT line and LYC flag frozen while the LCD is off (`stat_lyc_onoff`); the CPU-visible
+LY reading the next line from dot 452 (`hblank_ly_scx_timing-GS`). The screenshot comparison was checked to be
+strict: mismatched pairs differ by thousands of pixels.
+
 ## Speed measurement
 
-Measured at M1 (before the M2 timer and dispatch changes; not repeated since): combined `cpu_instrs.gb` on the development PC, release build: 53.48 s of emulated time finished in 0.49 s,
+Measured at M1 (before the M2 and M3 changes; not repeated since, and the M3 renderer now adds pixel work): combined `cpu_instrs.gb` on the development PC, release build: 53.48 s of emulated time finished in 0.49 s,
 about 108 times real time. This includes no PPU rendering and no APU. It is the first data point for
 [[MCU performance]]; it does not transfer to a microcontroller (M4 measures that on RP2350 and RP2040 boards).
 The harness limit is 60 s of emulated time, so the combined ROM uses about 89 percent of its budget in
@@ -51,6 +62,7 @@ Behaviour that no test covers (the dispatch and timer paths are now checked by m
 
 - Dispatch with the HALT bug armed (the vectors report no pending interrupts; no mooneye ROM is known to cover it).
 - Timer registers in isolation (no unit test).
+- Mid-line register changes, the DMG STAT-write quirk and the other [[ppu module]] gaps (decided out of scope).
 - OAM DMA from source pages 0xFE and 0xFF (the WRAM mirror choice; no ROM is known to check it).
 - The `RomOnly` mapper path and MBC1 RAM (the blargg ROMs are MBC1 without RAM).
 - Serial transfer cancellation.
@@ -64,3 +76,4 @@ works as a whole, see [[Development]]).
 - 2026-12-14: after six review rounds the suites still pass; the whole test suite runs in about 3 s (the dev
   profile uses `opt-level = 1` because the ROM tests are too slow unoptimised).
 - 2026-12-15: M2 suites added (blargg `instr_timing`, `mem_timing`, mooneye timer, interrupt and OAM DMA ROMs, joypad tests); all pass; suite runtime about 4 s.
+- 2026-12-15: M3 suites added (mooneye `ppu` suite, `di_timing-GS`, `halt_ime1_timing2-GS`, screenshot tests); all required ones pass.

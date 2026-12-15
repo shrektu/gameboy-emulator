@@ -1,0 +1,186 @@
+use super::{
+    LCDC_BG_ENABLE_BIT, LCDC_BG_MAP_BIT, LCDC_OBJ_ENABLE_BIT, LCDC_TILE_DATA_BIT,
+    LCDC_WINDOW_MAP_BIT, OBJ_HEIGHT_8, OBJ_Y_OFFSET, OamObject, Ppu, TILE_SIZE,
+};
+use crate::video::{DMG_SHADES, Pixel, SCREEN_WIDTH};
+
+const VRAM_TILE_MAP_LOW: usize = 0x1800;
+const VRAM_TILE_MAP_HIGH: usize = 0x1C00;
+const VRAM_SIGNED_TILE_DATA_BASE: usize = 0x0800;
+const SIGNED_TILE_ID_BIAS: u8 = 0x80;
+const TILE_MAP_WIDTH: usize = 32;
+const TILE_BYTES: usize = 16;
+const TILE_ROW_BYTES: usize = 2;
+const WINDOW_X_OFFSET: u8 = 7;
+const OBJ_X_OFFSET: usize = 8;
+const TALL_OBJ_TOP_TILE_MASK: u8 = 0xFE;
+const TALL_OBJ_BOTTOM_TILE_BIT: u8 = 0x01;
+
+const OAM_ATTR_PRIORITY_BIT: u8 = 0x80;
+const OAM_ATTR_Y_FLIP_BIT: u8 = 0x40;
+const OAM_ATTR_X_FLIP_BIT: u8 = 0x20;
+const OAM_ATTR_PALETTE_BIT: u8 = 0x10;
+
+const TRANSPARENT_COLOR: u8 = 0;
+const PALETTE_BITS_PER_COLOR: u8 = 2;
+const PALETTE_SHADE_MASK: u8 = 0x03;
+
+#[derive(Copy, Clone)]
+struct ObjectPixel {
+    x: u8,
+    pixel: Pixel,
+    behind_bg: bool,
+}
+
+impl Ppu {
+    pub(super) fn render_scanline(&mut self) {
+        let mut bg_colors = [TRANSPARENT_COLOR; SCREEN_WIDTH];
+        self.line_buffer.fill(DMG_SHADES[0]);
+        if self.lcdc_flag(LCDC_BG_ENABLE_BIT) {
+            self.render_bg(&mut bg_colors);
+            self.render_window(&mut bg_colors);
+        }
+        if self.lcdc_flag(LCDC_OBJ_ENABLE_BIT) {
+            self.render_objects(&bg_colors);
+        }
+    }
+
+    fn render_bg(&mut self, bg_colors: &mut [u8; SCREEN_WIDTH]) {
+        let map_base = self.tile_map_base(LCDC_BG_MAP_BIT);
+        let bg_y = self.ly.wrapping_add(self.scy);
+        self.render_tile_map_span(bg_colors, map_base, 0, self.scx, bg_y);
+    }
+
+    fn render_window(&mut self, bg_colors: &mut [u8; SCREEN_WIDTH]) {
+        if !self.is_window_visible_on_line() {
+            return;
+        }
+        let map_base = self.tile_map_base(LCDC_WINDOW_MAP_BIT);
+        let start_x = usize::from(self.wx.saturating_sub(WINDOW_X_OFFSET));
+        let first_window_x = WINDOW_X_OFFSET.saturating_sub(self.wx);
+        self.render_tile_map_span(
+            bg_colors,
+            map_base,
+            start_x,
+            first_window_x,
+            self.window_line,
+        );
+    }
+
+    fn render_tile_map_span(
+        &mut self,
+        bg_colors: &mut [u8; SCREEN_WIDTH],
+        map_base: usize,
+        start_x: usize,
+        first_map_x: u8,
+        map_y: u8,
+    ) {
+        let mut map_x = first_map_x;
+        for (screen_x, bg_color) in bg_colors.iter_mut().enumerate().skip(start_x) {
+            let color = self.tile_map_color(map_base, map_x, map_y);
+            *bg_color = color;
+            self.line_buffer[screen_x] = apply_palette(self.bgp, color);
+            map_x = map_x.wrapping_add(1);
+        }
+    }
+
+    fn tile_map_base(&self, map_bit: u8) -> usize {
+        if self.lcdc_flag(map_bit) {
+            VRAM_TILE_MAP_HIGH
+        } else {
+            VRAM_TILE_MAP_LOW
+        }
+    }
+
+    fn tile_map_color(&self, map_base: usize, map_x: u8, map_y: u8) -> u8 {
+        let tile_row = usize::from(map_y / TILE_SIZE) * TILE_MAP_WIDTH;
+        let tile_col = usize::from(map_x / TILE_SIZE);
+        let tile_id = self.vram[map_base + tile_row + tile_col];
+        let tile_addr = self.bg_win_tile_addr(tile_id);
+        self.read_tile_color(tile_addr, map_y % TILE_SIZE, map_x % TILE_SIZE)
+    }
+
+    fn render_objects(&mut self, bg_colors: &[u8; SCREEN_WIDTH]) {
+        let height = self.obj_height();
+        let bg_enabled = self.lcdc_flag(LCDC_BG_ENABLE_BIT);
+        let mut winners: [Option<ObjectPixel>; SCREEN_WIDTH] = [None; SCREEN_WIDTH];
+
+        for &obj in self.visible_objects() {
+            let (tile_addr, row) = self.object_tile_and_row(obj, height);
+            let palette = if (obj.attr & OAM_ATTR_PALETTE_BIT) != 0 {
+                self.obp1
+            } else {
+                self.obp0
+            };
+            let x_flip = (obj.attr & OAM_ATTR_X_FLIP_BIT) != 0;
+            let behind_bg = (obj.attr & OAM_ATTR_PRIORITY_BIT) != 0;
+
+            for col in 0..TILE_SIZE {
+                let Some(screen_x) = (usize::from(obj.x) + usize::from(col))
+                    .checked_sub(OBJ_X_OFFSET)
+                    .filter(|&x| x < SCREEN_WIDTH)
+                else {
+                    continue;
+                };
+                let tile_col = if x_flip { TILE_SIZE - 1 - col } else { col };
+                let color = self.read_tile_color(tile_addr, row, tile_col);
+                if color == TRANSPARENT_COLOR
+                    || winners[screen_x].is_some_and(|winner| obj.x >= winner.x)
+                {
+                    continue;
+                }
+                winners[screen_x] = Some(ObjectPixel {
+                    x: obj.x,
+                    pixel: apply_palette(palette, color),
+                    behind_bg,
+                });
+            }
+        }
+
+        for (screen_x, winner) in winners.iter().enumerate() {
+            if let Some(winner) = winner
+                && !(bg_enabled && winner.behind_bg && bg_colors[screen_x] != TRANSPARENT_COLOR)
+            {
+                self.line_buffer[screen_x] = winner.pixel;
+            }
+        }
+    }
+
+    fn object_tile_and_row(&self, obj: OamObject, height: u8) -> (usize, u8) {
+        let mut row = self.ly.wrapping_add(OBJ_Y_OFFSET).wrapping_sub(obj.y) & (height - 1);
+        if (obj.attr & OAM_ATTR_Y_FLIP_BIT) != 0 {
+            row = (height - 1) - row;
+        }
+        let tile = if height == OBJ_HEIGHT_8 {
+            obj.tile
+        } else if row < TILE_SIZE {
+            obj.tile & TALL_OBJ_TOP_TILE_MASK
+        } else {
+            row -= TILE_SIZE;
+            obj.tile | TALL_OBJ_BOTTOM_TILE_BIT
+        };
+        (usize::from(tile) * TILE_BYTES, row)
+    }
+
+    fn bg_win_tile_addr(&self, tile_id: u8) -> usize {
+        if self.lcdc_flag(LCDC_TILE_DATA_BIT) {
+            usize::from(tile_id) * TILE_BYTES
+        } else {
+            VRAM_SIGNED_TILE_DATA_BASE
+                + usize::from(tile_id.wrapping_add(SIGNED_TILE_ID_BIAS)) * TILE_BYTES
+        }
+    }
+
+    fn read_tile_color(&self, tile_addr: usize, row: u8, col: u8) -> u8 {
+        let offset = tile_addr + usize::from(row) * TILE_ROW_BYTES;
+        let lo = self.vram[offset];
+        let hi = self.vram[offset + 1];
+        let bit = TILE_SIZE - 1 - col;
+        (((hi >> bit) & 1) << 1) | ((lo >> bit) & 1)
+    }
+}
+
+fn apply_palette(palette: u8, color: u8) -> Pixel {
+    let shade = (palette >> (color * PALETTE_BITS_PER_COLOR)) & PALETTE_SHADE_MASK;
+    DMG_SHADES[usize::from(shade)]
+}

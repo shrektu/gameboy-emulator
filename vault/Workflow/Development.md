@@ -66,7 +66,7 @@ are not built for the cross targets (only `gb-core` is built, not its tests).
 Every change goes through a bug-review loop until no confirmed findings remain (each finding is reproduced in
 code before a fix is routed; rejected findings are recorded as known gaps in the relevant notes), then a
 simplification pass, then the quality gates (clippy with `-D warnings`, aislop, dupehound), and only then the
-commit. The M1 work went through six Codex review rounds (round 6 found nothing in the core) and the M2 work through three (round 3 clean); each simplification pass ended at dupehound 0.0 percent
+commit. The M1 work went through six Codex review rounds (round 6 found nothing in the core) the M2 work through three (round 3 clean) and the M3 work through six (13 accepted fixes); each simplification pass ended at dupehound 0.0 percent
 and aislop 100/100.
 
 ## Planning a milestone
@@ -80,9 +80,25 @@ sources (`acceptance/interrupts/ie_push.s`, `acceptance/timer/rapid_toggle.s`, `
 `acceptance/halt_ime1_timing2-GS.s`). Root causes were found with the failing ROMs (for example the late
 interrupt sampling with `rapid_toggle`). See [[Roadmap]] and [[Changelog]].
 
+## Debugging method used in M3
+
+- The first Gemini implementer session died twice on a model generation error; a fresh session continued from the
+  partial tree with small edits (small edits survive such failures better than one large generation).
+- Remaining timing failures were diagnosed by the orchestrator on a scratch copy of the crate with a register
+  trace (register B at `ld d,b` and `ld e,b`), comparing the measured loop counts with the values asserted in
+  the MIT-licensed test sources. Every result was one M-cycle short, which pointed at the HALT exit and not at
+  the PPU ([[ADR-0008 HALT exit without an extra fetch cycle]]).
+- Six Codex review rounds produced 13 accepted fixes, including a debug-build panic when the object size
+  switched from 8x16 to 8x8 during mode 3, object and background priority, OAM DMA from VRAM in mode 3, and the
+  `run_frame`, `skip_frame` and `step` interplay. Then the code-simplifier split `ppu.rs` into `ppu/mod.rs` and
+  `ppu/render.rs`.
+- Specification sources for the PPU were Pan Docs and the MIT test sources, not mooneye-gb ([[Licence hygiene]]).
+- Experiments on scratch copies keep the repository clean; a failing ROM is read through the register values it
+  leaves, then compared with the numbers its source asserts.
+
 ## Branch model
 
-- Main branch: `master`. Work branches `feature/*` from `master` (for example `feature/m1-cpu-bus-cartridge`, merged as PR #1; `feature/m2-timing-dma-joypad`).
+- Main branch: `master`. Work branches `feature/*` from `master` (for example `feature/m1-cpu-bus-cartridge`, merged as PR #1; `feature/m2-timing-dma-joypad`, merged as PR #2; `feature/m3-ppu`).
 - Pull requests run CI. Repository is private for now; licence proposal MIT OR Apache-2.0 ([[Goals]]).
 - Open question: merge policy (squash vs merge commit) is not decided.
 

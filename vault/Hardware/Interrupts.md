@@ -24,8 +24,8 @@ Priority runs from bit 0 (highest) to bit 4 (lowest); the vector is `0x0040 + 8 
 
 | Bit | Mask | Source | Vector | Raised by |
 | --- | --- | --- | --- | --- |
-| 0 | 0x01 | VBLANK | 0x0040 | `Ppu::tick` when LY becomes 144 |
-| 1 | 0x02 | STAT | 0x0048 | nothing yet |
+| 0 | 0x01 | VBLANK | 0x0040 | `PpuEvents.vblank` when LY becomes 144 ([[PPU timing]]) |
+| 1 | 0x02 | STAT | 0x0048 | `PpuEvents.stat` and PPU register writes on a rising edge of the STAT line ([[PPU timing]]) |
 | 2 | 0x04 | TIMER | 0x0050 | `Timer::tick` in the reload cycle after a TIMA overflow ([[Timer]]) |
 | 3 | 0x08 | SERIAL | 0x0058 | `Serial::tick` when a transfer ends |
 | 4 | 0x10 | JOYPAD | 0x0060 | `Joypad::set_pressed` and `Joypad::write_p1` on a falling input line ([[Joypad]]) |
@@ -46,7 +46,5 @@ Priority runs from bit 0 (highest) to bit 4 (lowest); the vector is `0x0040 + 8 
 
 ## Known gaps
 
-- The STAT source does not exist yet ([[PPU timing]], M3).
-- VBLANK is requested by the M1 line counter, too early relative to hardware; `di_timing-GS` and
-  `halt_ime1_timing2-GS` need exact VBlank timing and moved to M3 ([[Roadmap]]).
-- No unit test of the controller; covered by the mooneye interrupt ROMs ([[Test results]]).
+- The DMG STAT-write spurious interrupt quirk is not modelled ([[ppu module]]).
+- No unit test of the controller; covered by the mooneye interrupt and ppu ROMs ([[Test results]]).

@@ -46,5 +46,6 @@ byte 0 in the tick of M-cycle N+3 and byte 159 in N+162, and OAM is blocked for 
 
 - Bus conflicts and CPU access restrictions outside OAM during the transfer.
 - `oam_dma/sources-GS` needs MBC5 and moved to M7 ([[Roadmap]]).
-- VRAM and OAM lockout by the PPU (M3, [[PPU timing]]).
+- Interaction with the PPU: the transfer's OAM writes and VRAM reads bypass the PPU's mode blocking (`write_oam_dma`,
+  `read_vram_dma`), and a transfer overlapping mode 2 uses an end-of-scan OAM snapshot ([[PPU timing]], [[ppu module]]).
 - Open question: behaviour of DMA from source pages 0xFE and 0xFF on real hardware; the core uses the WRAM mirror.

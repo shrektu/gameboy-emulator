@@ -50,8 +50,9 @@ different target with different profiles. It depends on `gb-core` by path.
   (`line(y, &[u16; 160])`) and batches of stereo `i16` samples to an `AudioSink`. The core holds no
   framebuffer: a host that needs one builds it in its sink, and the handheld streams lines straight to
   the LCD.
-- A frame can be run without rendering. Timing and interrupts stay exact and no pixel work is done. This
-  is how a slow host skips frames.
+- A frame can be run without rendering via `skip_frame`. Timing and interrupts stay exact and no pixel work
+  is done. This is how a slow host skips frames. With the LCD off, `run_frame` (and `skip_frame`) returns
+  after one frame's worth of T-cycles (70 224).
 - `step` runs one instruction and is what the debugger uses.
 - The sample rate is an integer fixed at construction.
 
@@ -63,6 +64,9 @@ different target with different profiles. It depends on `gb-core` by path.
   when mode 3 ends. A pixel-FIFO renderer can later replace the scanline renderer inside `ppu` without
   touching any other module.
 - The APU is not ticked. It catches up when one of its registers is accessed and at the end of a frame.
+- A halted CPU performs the opcode read every M-cycle, so leaving HALT costs no extra cycle; with IME=1 the
+  interrupt dispatch starts right after it (checked by the mooneye `halt_ime0_nointr_timing`,
+  `halt_ime1_timing2-GS` and `di_timing-GS` ROMs).
 - Reason: this is the accuracy the timing test ROMs check, at a cost a Cortex-M33 can pay. Drawing dot
   by dot is not affordable on the handheld.
 
@@ -81,7 +85,9 @@ unsupported mapper, or a RAM buffer smaller than the header asks for is rejected
   further one needs a reason written in the pull request.
 - Inside `gb-core`: `cpu` imports nothing but its own `Bus` trait. The peripherals (`cartridge`, `ppu`,
   `apu`, `timer`, `joypad`, `serial`, `dma`) do not import each other; `bus` wires them and carries interrupt
-  requests between them. Only `GameBoy` (from `machine`), the input type `Buttons` and the cartridge header types `CartridgeHeader` and `CartridgeError` are public.
+  requests between them. Only `GameBoy` (from `machine`), the input type `Buttons`, the cartridge header
+  types `CartridgeHeader` and `CartridgeError`, and the `video` module (pixel type, screen size, DMG shades,
+  conversions, `VideoSink`) are public.
 - Hosts depend on `gb-core` and never on each other.
 - `gb-console` depends on `gb-core` and on the `embedded-hal`, `embedded-hal-async` and
   `embedded-graphics` traits, never on a HAL crate. Board crates depend on `gb-console` and one HAL.
@@ -99,8 +105,9 @@ unsupported mapper, or a RAM buffer smaller than the header asks for is rejected
 ## Tests
 
 - Tests drive `GameBoy` through its public API with test ROMs: blargg (text from the serial port),
-  mooneye (the Fibonacci signature 3, 5, 8, 13, 21, 34 sent over the serial port), `dmg-acid2` and `cgb-acid2` (frame compared with the
-  reference image). The ROMs come from the `c-sp/game-boy-test-roms` release and are downloaded by
+  mooneye (the Fibonacci signature 3, 5, 8, 13, 21, 34 sent over the serial port), and screenshot ROMs such as
+  `dmg-acid2` and `cgb-acid2` (each frame is compared with the reference PNG shipped with the test ROMs; DMG
+  frames as shade indices). The ROMs come from the `c-sp/game-boy-test-roms` release and are downloaded by
   `scripts/fetch-test-roms.sh`.
 - The CPU alone is checked against the SingleStepTests `sm83` JSON vectors, using a `Bus` that records
   every cycle.

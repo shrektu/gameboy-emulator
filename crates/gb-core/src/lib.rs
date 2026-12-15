@@ -10,6 +10,7 @@ mod machine;
 mod ppu;
 mod serial;
 mod timer;
+pub mod video;
 
 pub use cartridge::{CartridgeError, CartridgeHeader};
 pub use joypad::Buttons;

@@ -9,8 +9,8 @@ Long-term memory of the project: what the real hardware does, what this code mod
 made, what the tests say, and what is still missing. Every commit updates the [[Changelog]] and the notes it
 touches (see [[Development]]). Code carries no comments, so the explanations live here and in `docs/`.
 
-Current state (2026-12-15): M0 and M1 done (M1 merged as PR #1), M2 implemented on
-`feature/m2-timing-dma-joypad` and pending commit and merge. See [[Roadmap]].
+Current state (2026-12-15): M0, M1 and M2 done (merged as PR #1 and PR #2), M3 (DMG PPU) implemented on
+`feature/m3-ppu` and pending commit and merge; next is M4. See [[Roadmap]].
 
 ## Project
 
@@ -28,6 +28,7 @@ Current state (2026-12-15): M0 and M1 done (M1 merged as PR #1), M2 implemented 
 - [[ADR-0005 No framebuffer in the core]] - scanline sinks instead of a frame buffer.
 - [[ADR-0006 Test ROMs downloaded never committed]] - pinned downloads with a checksum.
 - [[ADR-0007 Post-boot state instead of a boot ROM]] - registers start as after the boot ROM.
+- [[ADR-0008 HALT exit without an extra fetch cycle]] - why a halted CPU reads the opcode every M-cycle.
 
 ## Hardware reference (as this project models it)
 
@@ -40,18 +41,20 @@ Current state (2026-12-15): M0 and M1 done (M1 merged as PR #1), M2 implemented 
 - [[Serial port]] - SB and SC, the transfer as modelled, how test ROMs print.
 - [[OAM DMA]] - the transfer timeline, OAM blocking, sources, FF46.
 - [[Joypad]] - P1, buttons, the line-edge JOYPAD interrupt.
-- [[PPU timing]] - what M1 models (LY, 154 lines, VBlank) and what is missing.
+- [[PPU timing]] - modes and dot counts, STAT line, LY quirks, LCD on and off, access blocking, mode-3 length.
+- [[PPU rendering]] - background, window line counter, objects, DMG priority, palettes.
 
 ## Code (crates/gb-core)
 
 - [[gb-core overview]] - module graph, dependency rules, public API.
-- [[machine module]] - `GameBoy`, the entry point.
+- [[machine module]] - `GameBoy`, the entry point (`step`, `run_frame`, `skip_frame`, `set_buttons`).
 - [[cpu module]] - interpreter, `Bus` trait, ALU, CB prefix.
 - [[bus module]] - `SystemBus`, memory map dispatch, per-M-cycle ticking.
 - [[cartridge module]] - header parsing, `Cartridge`, MBC1 mapper.
 - [[timer module]] - `Timer`.
 - [[serial module]] - `Serial`.
-- [[ppu module]] - `Ppu` stub: line counter, VRAM, OAM, registers.
+- [[ppu module]] - `ppu/mod.rs` state machine and `ppu/render.rs` renderer.
+- [[video module]] - public `Pixel`, shades, conversions and `VideoSink`.
 - [[interrupts module]] - `InterruptController`.
 - [[dma module]] - `Dma` state machine for OAM DMA.
 - [[joypad module]] - `Joypad` and the public `Buttons`.
@@ -65,6 +68,7 @@ Current state (2026-12-15): M0 and M1 done (M1 merged as PR #1), M2 implemented 
 
 - [[MCU performance]] - evidence for the handheld MCU choice.
 - [[Prior art]] - rustyboy and the Peanut-GB family.
+- [[Licence hygiene]] - which sources the PPU was written from and the GPL caution.
 - [[Toolchain and crates]] - crate versions checked on 2026-12-14, with sources.
 
 ## Workflow

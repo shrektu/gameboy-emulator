@@ -29,7 +29,7 @@ shipped. Values in code:
 | CPU flags | F = 0xB0 when the header checksum byte 0x014D is non-zero, F = 0x80 when it is 0x00; applied in `GameBoy::new` so the CPU stays unaware of cartridges | `machine.rs` |
 | Timer | internal counter 0xABCC (DIV reads 0xAB), TIMA, TMA, TAC = 0 | `timer.rs` |
 | Interrupts | IF = 0xE1, IE = 0x00 | `interrupts.rs` |
-| PPU | LCDC = 0x91, BGP = 0xFC, other registers 0, LY = 0 | `ppu.rs` |
+| PPU | LCDC = 0x91, BGP = 0xFC, other registers 0, LY = 0, mode 2 at dot 0, LYC flag set | `ppu/mod.rs` |
 | Serial | SB = 0, SC = 0 | `serial.rs` |
 | DMA | register 0xFF46 reads 0xFF, no transfer running | `dma.rs` |
 | Joypad | P1 select bits 0x30 (nothing selected), no button pressed, so P1 reads 0xFF | `joypad.rs` |

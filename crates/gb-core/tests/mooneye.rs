@@ -70,7 +70,24 @@ fn interrupts_and_instruction_timing() {
         "bits/mem_oam",
         "bits/reg_f",
         "bits/unused_hwio-GS",
+        "di_timing-GS",
+        "halt_ime1_timing2-GS",
         "interrupts/ie_push",
+    ]);
+}
+
+#[test]
+fn ppu() {
+    run_mooneye_suite(&[
+        "ppu/hblank_ly_scx_timing-GS",
+        "ppu/intr_1_2_timing-GS",
+        "ppu/intr_2_0_timing",
+        "ppu/intr_2_mode0_timing",
+        "ppu/intr_2_mode3_timing",
+        "ppu/intr_2_oam_ok_timing",
+        "ppu/stat_irq_blocking",
+        "ppu/stat_lyc_onoff",
+        "ppu/vblank_stat_intr-GS",
     ]);
 }
 

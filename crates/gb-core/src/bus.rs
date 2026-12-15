@@ -8,6 +8,7 @@ use crate::joypad::{Buttons, Joypad};
 use crate::ppu::Ppu;
 use crate::serial::Serial;
 use crate::timer::Timer;
+use crate::video::{Pixel, SCREEN_WIDTH};
 
 const WRAM_SIZE: usize = 8 * 1024;
 const HRAM_SIZE: usize = 127;
@@ -87,10 +88,26 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
         }
     }
 
+    pub(crate) fn set_ppu_render_enabled(&mut self, enabled: bool) {
+        self.ppu.set_render_enabled(enabled);
+    }
+
+    pub(crate) fn is_lcd_on(&self) -> bool {
+        self.ppu.is_lcd_on()
+    }
+
+    pub(crate) fn take_frame_finished(&mut self) -> bool {
+        self.ppu.take_frame_finished()
+    }
+
+    pub(crate) fn take_ready_line(&mut self) -> Option<(u8, &[Pixel; SCREEN_WIDTH])> {
+        self.ppu.take_ready_line()
+    }
+
     fn read_dma_source(&self, address: u16) -> u8 {
         match address {
             0x0000..=ROM_END | RAM_START..=RAM_END => self.cartridge.read(address),
-            VRAM_START..=VRAM_END => self.ppu.read_vram(address - VRAM_START),
+            VRAM_START..=VRAM_END => self.ppu.read_vram_dma(address - VRAM_START),
             WRAM_START..=WRAM_END => self.wram[usize::from(address - WRAM_START)],
             ECHO_START..=u16::MAX => self.wram[usize::from(address - ECHO_START)],
         }
@@ -99,7 +116,7 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
     fn tick_m_cycle(&mut self) {
         if let Some((source_address, index)) = self.dma.next_transfer() {
             let byte = self.read_dma_source(source_address);
-            self.ppu.write_oam(u16::from(index), byte);
+            self.ppu.write_oam_dma(u16::from(index), byte);
         }
         self.t_cycles = self.t_cycles.wrapping_add(u64::from(T_CYCLES_PER_M_CYCLE));
         if self.timer.tick() {
@@ -108,8 +125,12 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
         if self.serial.tick(T_CYCLES_PER_M_CYCLE) {
             self.interrupts.request(Interrupt::SERIAL);
         }
-        if self.ppu.tick(T_CYCLES_PER_M_CYCLE) {
+        let ppu_events = self.ppu.tick(T_CYCLES_PER_M_CYCLE);
+        if ppu_events.vblank {
             self.interrupts.request(Interrupt::VBLANK);
+        }
+        if ppu_events.stat {
+            self.interrupts.request(Interrupt::STAT);
         }
     }
 }
@@ -172,7 +193,11 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> Bus for SystemBus<R, S
             TIMER_TAC => self.timer.write_tac(value),
             REG_IF => self.interrupts.write_if(value),
             DMA_REG => self.dma.write(value),
-            PPU_START..=PPU_END => self.ppu.write_register(address, value),
+            PPU_START..=PPU_END => {
+                if self.ppu.write_register(address, value) {
+                    self.interrupts.request(Interrupt::STAT);
+                }
+            }
             HRAM_START..=HRAM_END => self.hram[usize::from(address - HRAM_START)] = value,
             REG_IE => self.interrupts.write_ie(value),
             _ => {}

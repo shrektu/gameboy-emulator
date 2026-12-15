@@ -72,22 +72,18 @@ impl Cpu {
     }
 
     pub(crate) fn step<B: Bus>(&mut self, bus: &mut B) {
-        match self.state {
-            CpuState::Locked => {
-                bus.idle();
-                return;
-            }
-            CpuState::Halted => {
-                if bus.pending_interrupts() == 0 {
-                    bus.idle();
-                    return;
-                }
-                self.state = CpuState::Running;
-            }
-            CpuState::Running => {}
+        if self.state == CpuState::Locked {
+            bus.idle();
+            return;
         }
 
         let opcode = bus.read(self.registers.pc);
+        if self.state == CpuState::Halted {
+            if bus.pending_interrupts() == 0 {
+                return;
+            }
+            self.state = CpuState::Running;
+        }
         if self.ime && bus.pending_interrupts() != 0 {
             self.dispatch_interrupt(bus);
             return;

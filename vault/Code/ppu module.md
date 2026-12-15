@@ -5,47 +5,84 @@ updated: 2026-12-15
 
 # ppu module
 
-Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/ppu.rs` (138 lines). Hardware:
-[[PPU timing]].
+Part of [[Home]]; see [[gb-core overview]]. Files: `crates/gb-core/src/ppu/mod.rs` (476 lines, timing state
+machine, registers, access blocking) and `crates/gb-core/src/ppu/render.rs` (186 lines, scanline renderer). The
+M1 and M2 `ppu.rs` stub was replaced in M3 (the code-simplifier split the module in two). Hardware:
+[[PPU timing]], [[PPU rendering]].
 
-## Responsibility after M2
+## Responsibility
 
-A stub: it owns VRAM and OAM, stores the PPU registers, counts lines and raises the VBLANK request. It draws
-nothing.
+Own VRAM and OAM and the PPU registers; run the mode state machine one dot per T-cycle; produce the STAT and
+VBLANK events; block CPU access to VRAM and OAM by mode; draw one scanline when mode 3 ends and hand it to the
+machine as a ready line. The module imports only `video`; it does not import `interrupts` or other peripherals.
 
-## Type
+## Types (mod.rs)
 
-```rust
-pub(crate) struct Ppu {
-    vram: [u8; 8 * 1024], oam: [u8; 160],
-    lcdc, stat, scy, scx, ly, lyc, bgp, obp0, obp1, wy, wx: u8,
-    line_clock: u16,
-}
-```
+- `PpuEvents { vblank: bool, stat: bool }` (`Default`): returned by `tick`; the bus turns each flag into an
+  interrupt request ([[bus module]]).
+- `OamObject { y, x, tile, attr }`: a copy of an OAM entry selected by the scan.
+- `Ppu`: VRAM (8 KiB), OAM (160 bytes), `lcdc`, `stat_enable`, `scy`, `scx`, `ly`, `lyc`, `bgp`, `obp0`,
+  `obp1`, `wy`, `wx`, the dot counter `line_clock`, `mode`, `mode3_len`, `stat_line`, `lyc_eq`, `wy_triggered`,
+  `first_line_after_enable`, the selected objects (`line_objects`, `line_object_count`, at most 10),
+  `window_line`, `render_enabled`, `frame_finished`, `ready_line` and the 160-pixel `line_buffer`.
 
-Methods: `new_dmg()` (LCDC 0x91, BGP 0xFC), `tick(t_cycles: u8) -> bool`, `read_vram`, `write_vram`, `read_oam`,
-`write_oam` (all take an offset and ignore out-of-range writes, reads return 0xFF), `read_register`,
-`write_register` (addresses 0xFF40-0xFF4B; the DMA register 0xFF46 moved to [[dma module]] in M2, the bus
-routes it before the PPU range). The bus calls `write_oam` for each byte an OAM DMA transfer copies, and blocks
-CPU access to OAM while a transfer is active ([[OAM DMA]]).
+## Public surface of the module (crate-private)
 
-## Behaviour
+`new_dmg()` (LCDC 0x91, BGP 0xFC, mode 2, LYC flag set), `tick(t_cycles) -> PpuEvents`,
+`set_render_enabled`, `is_lcd_on`, `take_frame_finished`, `take_ready_line() -> Option<(u8, &[Pixel; 160])>`,
+`read_vram`, `write_vram`, `read_oam`, `write_oam` (all four blocked by mode, see below), `write_oam_dma` and
+`read_vram_dma` (raw access for [[dma module]] copies), `read_register`, and `write_register(address, value) ->
+bool` (true when the write raised a STAT interrupt).
 
-- `tick`: LCD off (LCDC bit 7 clear) resets LY and `line_clock` to 0 and returns false. Otherwise the line clock
-  advances; at 456 it wraps, LY increments modulo 154, and the return value is true when LY becomes 144.
-- `write_register` for LY is ignored; STAT stores the full value and reads back with bit 7 set.
+## Behaviour (mod.rs)
 
-## Planned (see [[Roadmap]] M3)
+- `tick` returns immediately when the LCD is off. Otherwise `step_dot` runs once per T-cycle: it advances
+  `line_clock`; at 456 it starts the next line, wraps LY after line 153 (resetting `wy_triggered` and
+  `window_line`), enters mode 1 at line 144 (`vblank` event, `frame_finished` set, pending line cleared) or
+  mode 2 on lines 0-143 (and latches `wy_triggered` when LY equals WY). At dot 80 it runs `scan_oam`, computes
+  `mode3_len` and enters mode 3; at dot `80 + mode3_len` it enters mode 0, calls `render_scanline` and sets
+  `ready_line` when rendering is enabled, and advances `window_line` when the window was visible on the line
+  (also when rendering is skipped).
+- `scan_oam` takes the first 10 OAM entries, in OAM order, whose Y range covers the line (height from LCDC
+  bit 2). `compute_mode3_len` applies the SCX, window and object penalties in [[PPU timing]].
+- `update_stat_line` recomputes the LYC flag (`effective_ly() == lyc`) and the STAT line (enabled mode source OR
+  enabled LYC source) and returns true on a rising edge only; mode 2 also counts as a source at dot 0 of line 144.
+  It runs after every dot and on STAT, LYC and LCDC-on writes.
+- `effective_ly` is 0 from dot 4 of line 153; `read_register(LY)` returns the next line from dot 452 of lines
+  below 153 and 0 with the LCD off; `reported_mode` is 0 with the LCD off and during the OAM-scan period of the
+  first line after enabling the LCD.
+- Blocking: OAM is blocked (reads 0xFF, writes ignored) in reported modes 2 and 3, VRAM in mode 3, nothing with
+  the LCD off. `write_oam_dma` and `read_vram_dma` bypass the blocking.
+- `write_register`: STAT keeps bits 3-6 (`STAT_WRITABLE_MASK` 0x78); STAT reads back bit 7 set, the enables, the
+  LYC flag and the reported mode. LCDC off clears LY, the dot counter, the mode (0), `wy_triggered`,
+  `window_line`, the frame flag and the pending line; LCDC on sets mode 2, LY 0, `first_line_after_enable` and
+  re-evaluates the STAT line. The STAT line and the LYC flag are frozen while the LCD is off.
 
-Mode state machine, LYC compare, STAT interrupts, scanline renderer, `VideoSink`, VRAM and OAM
-lockout, CGB extensions (M11).
+## Renderer (render.rs)
+
+`impl Ppu` continued: `render_scanline` clears the line to shade 0, draws background and window when LCDC bit 0
+is set, then objects when LCDC bit 1 is set. Helpers: `render_bg`, `render_window`, `render_tile_map_span`,
+`tile_map_color`, `render_objects`, `object_tile_and_row`, `bg_win_tile_addr`, `read_tile_color`, and the free
+`apply_palette`. Rules in [[PPU rendering]]. It reads `self.vram` directly (no blocking) with the register
+values at the moment mode 3 ends.
 
 ## Tests
 
-None of its own.
+No unit tests of its own. Covered by `tests/screenshots.rs` (dmg-acid2, blargg halt_bug, blargg mem_timing-2,
+`skip_frame`) and the mooneye `ppu` suite of 9 ROMs plus `di_timing-GS` and `halt_ime1_timing2-GS`
+([[Test suites]], [[Test results]]).
 
 ## Known gaps
 
-- The line counter requests VBLANK at the wrong time relative to hardware; exact VBlank timing is an M3 task.
-All of the planned list. Also the design says the PPU must not import other modules; it requests interrupts via
-the bus return value only.
+Decided out of scope in review:
+
+- OAM DMA overlapping mode 2 uses an end-of-scan OAM snapshot instead of the live OAM.
+- The DMG STAT-write spurious interrupt quirk is not modelled.
+- Mid-line register writes have no effect on the current line: the whole line is drawn when mode 3 ends
+  ([[ADR-0003 M-cycle CPU and scanline PPU]]).
+- WX = 0 with fine scroll should shorten mode 3 by one dot; it does not.
+- Object penalties are computed on the window tile grid.
+- The WX = 166 full-width window glitch is not modelled.
+
+Still failing and not required: `ppu/intr_2_mode0_timing_sprites`, `ppu/lcdon_timing-GS`,
+`ppu/lcdon_write_timing-GS`. CGB features (M11) are absent.

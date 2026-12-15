@@ -8,11 +8,64 @@ updated: 2026-12-15
 Part of [[Home]]. One entry per commit, newest first: what changed and why, linked to the notes it touched.
 Rule: every commit adds an entry here (see [[Development]]).
 
-## Unreleased (feature/m2-timing-dma-joypad)
+## Unreleased (feature/m3-ppu)
 
-Milestone M2 ([[Roadmap]]): exact timer and interrupt timing, OAM DMA, joypad. Implemented and uncommitted on
-2026-12-15; the README ticks M2 and `docs/ARCHITECTURE.md` already describes the `dma` module and the public
-`Buttons` type.
+Milestone M3 ([[Roadmap]]): the DMG PPU. Implemented and uncommitted on 2026-12-15.
+
+- Docs: `README.md` status moved to M3, the crate row to M3 and the M3 roadmap line is ticked (DMG PPU with a
+  scanline renderer; passes dmg-acid2, the blargg halt_bug and mem_timing-2 screenshots and the mooneye PPU
+  timing tests). `docs/ARCHITECTURE.md` now lists the public `video` module in the dependency rules, documents
+  `skip_frame` and the 70,224 T-cycle frame returned with the LCD off, adds a Timing bullet on the HALT model (a
+  halted CPU reads the opcode every M-cycle, so leaving HALT costs no extra cycle), and says screenshot ROMs
+  are compared with the reference PNGs (DMG frames as shade indices).
+
+- PPU timing ([[ppu module]], [[PPU timing]]): `ppu.rs` was replaced by `ppu/mod.rs` (state machine) and
+  `ppu/render.rs` (renderer). One dot per T-cycle, lines of 456 dots, mode 2 for dots 0-79 with an OAM scan,
+  mode 3 from dot 80 with a length that depends on SCX, the window and the objects on the line, mode 0 for the
+  rest, lines 144-153 mode 1. The PPU returns `PpuEvents { vblank, stat }` and the bus requests the interrupts,
+  so `ppu` imports neither `interrupts` nor other peripherals ([[bus module]]).
+- STAT and LYC: the STAT line is the OR of the enabled sources and the interrupt fires only on a rising edge;
+  the mode-2 source also counts at the start of line 144; the LYC compare is re-evaluated on LYC writes.
+- LCD on and off, access blocking: LCD off gives LY 0 and mode 0 and clears the frame flag and the pending
+  line; the first line after enabling reports mode 0 during the OAM scan period. CPU access to OAM is blocked in
+  modes 2-3 and to VRAM in mode 3; nothing is blocked with the LCD off; OAM DMA is never blocked and reads VRAM
+  raw.
+- Renderer ([[PPU rendering]]): the whole line is drawn when mode 3 ends with the register values at that
+  moment; background, window with its internal line counter, 8x8 and 8x16 objects with flips, OBP0 and OBP1,
+  BG-over-OBJ, DMG object priority.
+- Video API (new [[video module]], public): `Pixel = u16`, `SCREEN_WIDTH`, `SCREEN_HEIGHT`, `DMG_SHADES`,
+  `to_rgba8888`, `to_rgb565` and the `VideoSink` trait. `GameBoy::run_frame(&mut sink) -> u32` and
+  `GameBoy::skip_frame() -> u32` ([[machine module]], [[ADR-0005 No framebuffer in the core]]).
+- HALT model ([[cpu module]], [[ADR-0008 HALT exit without an extra fetch cycle]]): a halted CPU performs the
+  opcode read every M-cycle, so leaving HALT has no extra fetch cycle. This fixed `di_timing-GS`,
+  `halt_ime1_timing2-GS`, all `intr_2_*` ROMs and `intr_1_2_timing-GS`.
+- Two more calibrations, each backed by a test: the STAT line and the LY == LYC flag freeze while the LCD is off
+  (`stat_lyc_onoff`, round 2); the CPU-visible LY reads the next line from dot 452
+  (`hblank_ly_scx_timing-GS`).
+- Tests ([[Test suites]], [[Test results]]): new `tests/screenshots.rs` (dmg-acid2, blargg halt_bug, blargg
+  mem_timing-2, a `skip_frame` test; `png` 0.18.1 dev-dependency), `tests/mooneye.rs` gained `di_timing-GS`,
+  `halt_ime1_timing2-GS` and a `ppu` suite of 9 ROMs, `tests/common/mod.rs` gained the PNG loader and a frame
+  sink. Not required and still failing: `ppu/intr_2_mode0_timing_sprites`, `ppu/lcdon_timing-GS`,
+  `ppu/lcdon_write_timing-GS`. All earlier suites still pass. aislop 100/100, dupehound 0.0 percent.
+- Known gaps decided out of scope in review: OAM DMA overlapping mode 2 uses an end-of-scan OAM snapshot; the DMG
+  STAT-write spurious interrupt quirk; mid-line register writes (the whole line is drawn at once, by design,
+  [[ADR-0003 M-cycle CPU and scanline PPU]]); WX = 0 with fine scroll shortening mode 3 by one dot; object
+  penalties computed on the window tile grid; the WX = 166 full-width window glitch.
+- Review: six Codex rounds with 13 accepted fixes (including a debug-build panic when the object size switched
+  from 8x16 to 8x8 during mode 3, object and background priority, OAM DMA from VRAM in mode 3, and the
+  `run_frame`, `skip_frame` and `step` interplay), then the code-simplifier split `ppu.rs` into `ppu/mod.rs` and
+  `ppu/render.rs`. Method notes in [[Development]].
+- Licence hygiene: mooneye-gb (GPL-3.0) was not used for M3; the sources were Pan Docs and the MIT-licensed
+  mooneye-test-suite sources ([[Licence hygiene]]).
+- Vault updated for M3: new notes [[PPU rendering]], [[video module]], [[ADR-0008 HALT exit without an extra fetch cycle]],
+  [[Licence hygiene]]; changed notes [[PPU timing]], [[ppu module]], [[machine module]], [[cpu module]],
+  [[bus module]], [[gb-core overview]], [[Test suites]], [[Test results]], [[Roadmap]], [[Development]],
+  [[Home]].
+
+## 2026-12-15 — M2 (PR #2, merge 17d3d68)
+
+Merged into `master` as PR #2 (merge commit `17d3d68`, commit `4a8b0f2` "Add timer reload, OAM DMA and
+joypad"). Milestone M2 ([[Roadmap]]): exact timer and interrupt timing, OAM DMA, joypad.
 
 - Recon first: the M1 core was run against candidate ROMs with a throw-away probe program outside the repo.
   Already passing: blargg `instr_timing` and `mem_timing`, 9 of 13 mooneye timer ROMs, most mooneye interrupt
