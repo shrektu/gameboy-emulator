@@ -1,6 +1,6 @@
 ---
 tags: [project, changelog]
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 # Changelog
@@ -8,10 +8,63 @@ updated: 2026-12-14
 Part of [[Home]]. One entry per commit, newest first: what changed and why, linked to the notes it touched.
 Rule: every commit adds an entry here (see [[Development]]).
 
-## Unreleased (feature/m1-cpu-bus-cartridge)
+## Unreleased (feature/m2-timing-dma-joypad)
 
-Milestone M1 ([[Roadmap]]): the first working core, final state after six review rounds and a simplification
-pass. Uncommitted at the time of writing; the README ticks M1 because this commit completes it.
+Milestone M2 ([[Roadmap]]): exact timer and interrupt timing, OAM DMA, joypad. Implemented and uncommitted on
+2026-12-15; the README ticks M2 and `docs/ARCHITECTURE.md` already describes the `dma` module and the public
+`Buttons` type.
+
+- Recon first: the M1 core was run against candidate ROMs with a throw-away probe program outside the repo.
+  Already passing: blargg `instr_timing` and `mem_timing`, 9 of 13 mooneye timer ROMs, most mooneye interrupt
+  ROMs. Failing: the TIMA reload delay (4 timer ROMs), `ie_push`, and about 12 instruction-timing ROMs that
+  rely on OAM DMA. M2 was scoped by that list ([[Development]]).
+- Timer ([[timer module]], [[Timer]]): `Timer::tick()` is now one tick per M-cycle (counter + 4) instead of a
+  loop over T-cycles. After an overflow TIMA reads 0 for one M-cycle, then TMA is loaded and TIMER is
+  requested in that reload cycle. A TIMA write in the reload cycle is ignored, a TIMA write in the overflow
+  cycle cancels the reload and the interrupt, a TMA write in the reload cycle also lands in TIMA. This replaced
+  `overflow_pending`. Sources: mooneye-gb `core/src/hardware/timer.rs` and the tests `timer/rapid_toggle`,
+  `tima_reload`, `tima_write_reloading`, `tma_write_reloading`.
+- Interrupt dispatch ([[cpu module]], [[SM83 CPU]], [[Interrupts]]): interrupts are sampled during the opcode
+  fetch cycle, after its tick. Root cause found with `rapid_toggle`: the old code sampled before the fetch and
+  entered the handler one `DEC BC` late (BC = 0xFFD8 instead of 0xFFD9). Dispatch is now: the fetch read
+  (discarded, PC unchanged), idle, idle, push PC high, sample IE and IF, push PC low, then the vector or
+  0x0000. This implements `ie_push` rounds 1, 3 and 4: IE written by the high-byte push cancels, IE written by
+  the low-byte push is too late, with two pending the other one is taken. Sources: mooneye-gb `core/src/cpu.rs`
+  and `acceptance/interrupts/ie_push.s`.
+- OAM DMA (new [[dma module]], [[OAM DMA]], [[bus module]]): `dma.rs` holds register 0xFF46 and the state
+  machine; the bus drives it at the start of every M-cycle, copies one byte per M-cycle, returns 0xFF for OAM
+  reads and ignores OAM writes while active. Sources at 0xE000 and above mirror WRAM. FF46 reads back the last
+  write (0xFF after boot). The dead DMA register was removed from `ppu.rs` ([[ppu module]]). Source:
+  mooneye-gb `core/src/hardware.rs`.
+- Joypad (new [[joypad module]], [[Joypad]], [[machine module]]): public `Buttons` bitflags and
+  `GameBoy::set_buttons`; P1 at 0xFF00 with select bits 4-5; the JOYPAD interrupt fires on a 1-to-0
+  transition of P10-P13, evaluated on button changes and on P1 writes (Codex round 1 finding; mooneye-gb
+  simplifies this to "any key press", Pan Docs describes the line edge). The negative joypad test was
+  mutation-checked.
+- Tests ([[Test suites]], [[Test results]]): `tests/blargg_cpu_instrs.rs` was replaced by `tests/blargg.rs`
+  (17 ROMs), `tests/mooneye.rs` (13 timer ROMs, 30 interrupt and instruction timing ROMs, 5 OAM DMA ROMs),
+  `tests/joypad.rs` (3 tests) and shared helpers in `tests/common/mod.rs`. All 498,000 SingleStepTests
+  vectors still pass; the suite runs in about 4 s.
+- Moved out of M2 ([[Roadmap]]): `di_timing-GS` and `halt_ime1_timing2-GS` passed before M2 only because two
+  errors cancelled (VBlank requested too early by the M1 line counter, interrupts sampled too late); they need
+  exact VBlank timing and move to M3. `oam_dma/sources-GS` needs MBC5 and moves to M7. `boot_div-*`,
+  `boot_hwio-*` (APU register reads, M6) and the `boot_regs` variants for dmg0, mgb and sgb are not targeted;
+  the core models the DMG ABC post-boot state.
+- Review: three Codex rounds (round 1: joypad edge rule; round 2: the negative joypad test cleared IF after
+  the press, so it could not fail; round 3: clean), then a simplification pass (shared falling-edge helpers in
+  timer and joypad, `Dma::next_transfer`, shared test helpers in `tests/common`, one parameterised joypad
+  program). Gates: aislop 100/100, dupehound 0.0 percent.
+- Docs: `README.md` status moved to M2 (ticked); `docs/ARCHITECTURE.md` gained the `dma` row, and its
+  dependency rule lists `dma` among the peripherals and `Buttons` among the public types.
+- Vault updated for M2: new notes [[OAM DMA]], [[Joypad]], [[dma module]], [[joypad module]]; changed notes
+  [[Timer]], [[Interrupts]], [[SM83 CPU]], [[Memory map]], [[PPU timing]], [[timer module]], [[cpu module]],
+  [[bus module]], [[machine module]], [[ppu module]], [[gb-core overview]], [[Test suites]], [[Test results]],
+  [[Roadmap]], [[Glossary]], [[Home]], [[Development]].
+
+## bdbc16d - 2026-12-14 - Add SM83 CPU, cartridge, bus and vault (PR #1)
+
+Merged into `master` as PR #1 (merge commit `064b81f`, CI green). Milestone M1 ([[Roadmap]]): the first working
+core, final state after six Codex review rounds and a simplification pass; the README ticks M1.
 
 - Added the emulation core modules in `crates/gb-core/src`: `cpu/` (SM83 interpreter, ALU, CB prefix,
   registers), `bus.rs`, `cartridge/` (header parsing, ROM only and MBC1), `timer.rs`, `serial.rs`,

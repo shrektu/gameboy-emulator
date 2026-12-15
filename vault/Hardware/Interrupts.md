@@ -1,6 +1,6 @@
 ---
 tags: [hardware, interrupts]
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 # Interrupts
@@ -22,28 +22,31 @@ Pending set = `IE & IF & 0x1F`.
 
 Priority runs from bit 0 (highest) to bit 4 (lowest); the vector is `0x0040 + 8 * bit`.
 
-| Bit | Mask | Source | Vector | Raised in M1 by |
+| Bit | Mask | Source | Vector | Raised by |
 | --- | --- | --- | --- | --- |
 | 0 | 0x01 | VBLANK | 0x0040 | `Ppu::tick` when LY becomes 144 |
 | 1 | 0x02 | STAT | 0x0048 | nothing yet |
-| 2 | 0x04 | TIMER | 0x0050 | `Timer::tick` on a TIMA overflow |
+| 2 | 0x04 | TIMER | 0x0050 | `Timer::tick` in the reload cycle after a TIMA overflow ([[Timer]]) |
 | 3 | 0x08 | SERIAL | 0x0058 | `Serial::tick` when a transfer ends |
-| 4 | 0x10 | JOYPAD | 0x0060 | nothing yet |
+| 4 | 0x10 | JOYPAD | 0x0060 | `Joypad::set_pressed` and `Joypad::write_p1` on a falling input line ([[Joypad]]) |
 
 ## Flow in the core
 
-1. After each M-cycle, `SystemBus::tick_m_cycle` asks the timer, serial port and PPU whether they raised an
-   interrupt and calls `InterruptController::request` ([[bus module]]).
-2. At the start of each CPU step, if IME is set and the pending set is non-zero, the CPU dispatches
-   ([[SM83 CPU]]).
-3. Dispatch calls `acknowledge_interrupt(mask)` on the bus, which clears that IF bit.
+1. After each M-cycle tick, `SystemBus::tick_m_cycle` asks the timer, serial port and PPU whether they raised an
+   interrupt and calls `InterruptController::request` ([[bus module]]). The joypad requests its interrupt from
+   `set_buttons` and from P1 writes.
+2. The CPU samples the pending set during the opcode fetch cycle, after that cycle's tick: if IME is set and the
+   set is non-zero, the step becomes a dispatch ([[SM83 CPU]]). Sampling before the fetch (the M1 order) entered
+   handlers one instruction late.
+3. Dispatch samples the pending set again between the two stack pushes, so a write to IE by the high-byte push
+   cancels the dispatch (jump to 0x0000), a write by the low-byte push is too late, and with two interrupts
+   pending the other one is taken (the `ie_push` ROM). It then calls `acknowledge_interrupt(mask)` on the bus,
+   which clears that IF bit.
 4. `HALT` wakes on a non-zero pending set even when IME is off.
 
 ## Known gaps
 
-- When the PC push overwrites IE, the pending set is read again after the push. If it is then empty the CPU
-  jumps to 0x0000 without acknowledging anything (`CANCELLED_DISPATCH_VECTOR`), as hardware does ([[SM83 CPU]]).
-  No test covers it.
-- STAT and JOYPAD sources do not exist yet ([[PPU timing]], M2 joypad).
-- A TIMA overflow caused by a DIV or TAC write raises TIMER on the next timer tick, one M-cycle later than
-  an overflow from counting ([[Timer]]).
+- The STAT source does not exist yet ([[PPU timing]], M3).
+- VBLANK is requested by the M1 line counter, too early relative to hardware; `di_timing-GS` and
+  `halt_ime1_timing2-GS` need exact VBlank timing and moved to M3 ([[Roadmap]]).
+- No unit test of the controller; covered by the mooneye interrupt ROMs ([[Test results]]).

@@ -1,6 +1,6 @@
 ---
 tags: [adr, decision, accuracy, cpu, ppu]
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 # ADR-0003 M-cycle CPU and scanline PPU
@@ -34,9 +34,11 @@ CPU exact to the M-cycle with a scanline PPU renderer. Concretely (`docs/ARCHITE
 ## Consequences
 
 - The CPU is verified against SingleStepTests, which record every M-cycle ([[Test suites]]); M1 passes them
-  all except the two skipped files.
-- Cost: every bus access ticks three peripherals. The M1 timer ticks one T-cycle at a time in a loop
-  ([[timer module]]); the combined `cpu_instrs.gb` still runs at about 108 times real time on the development
-  PC ([[Test results]]). Whether that speed carries over to the MCUs is measured at M4.
+  all except the two skipped files, and since M2 the exact M-cycle accesses are also checked by blargg
+  `mem_timing` and `instr_timing` and by the mooneye timer, interrupt and OAM DMA ROMs.
+- Cost: every bus access ticks the peripherals (and the DMA unit). Since M2 the timer advances once per
+  M-cycle instead of looping over T-cycles ([[timer module]]). At M1 the combined `cpu_instrs.gb` ran at about
+  108 times real time on the development PC ([[Test results]]); that figure predates the M2 changes and has not
+  been repeated. Whether the speed carries over to the MCUs is measured at M4.
 - Games that depend on mid-scanline effects that a scanline renderer cannot show will differ from hardware.
   Open question: which mid-line effects matter for the target game list; not yet assessed.

@@ -1,6 +1,6 @@
 ---
 tags: [adr, decision, boot]
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 # ADR-0007 Post-boot state instead of a boot ROM
@@ -31,6 +31,8 @@ shipped. Values in code:
 | Interrupts | IF = 0xE1, IE = 0x00 | `interrupts.rs` |
 | PPU | LCDC = 0x91, BGP = 0xFC, other registers 0, LY = 0 | `ppu.rs` |
 | Serial | SB = 0, SC = 0 | `serial.rs` |
+| DMA | register 0xFF46 reads 0xFF, no transfer running | `dma.rs` |
+| Joypad | P1 select bits 0x30 (nothing selected), no button pressed, so P1 reads 0xFF | `joypad.rs` |
 
 ## Consequences
 
@@ -39,6 +41,7 @@ shipped. Values in code:
   construction; the logo bytes are not compared.
 - The names `new_dmg` allow a later `Model` variant for CGB, which has different post-boot values
   (`docs/ARCHITECTURE.md`: a new console model is one `Model` variant and one cargo feature).
-- Open question: other I/O registers (sound, joypad, DMA) have no post-boot values yet because they do not
-  exist in the core; they must be added with their modules. Whether the post-boot LY, STAT and DIV phase match
-  hardware is not verified by any test yet (M2 timing tests will check).
+- Open question: sound registers have no post-boot values yet because the APU does not exist; they must be
+  added with it (M6). The mooneye `boot_regs-dmgABC` ROM passes, which checks the CPU registers. The post-boot
+  LY and STAT phase is not verified by any test (M3), and `boot_div-*` and `boot_hwio-*` are not targeted
+  ([[Roadmap]]). The core models the DMG ABC state only.

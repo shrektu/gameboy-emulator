@@ -1,11 +1,11 @@
 ---
 tags: [code, cpu]
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 # cpu module
 
-Part of [[Home]]; see [[gb-core overview]]. Files under `crates/gb-core/src/cpu/`: `mod.rs` (196 lines),
+Part of [[Home]]; see [[gb-core overview]]. Files under `crates/gb-core/src/cpu/`: `mod.rs` (199 lines),
 `registers.rs` (67), `alu.rs` (244), `cb.rs` (29), `instructions.rs` (298), `tests.rs` (214, test only).
 Hardware background: [[SM83 CPU]].
 
@@ -39,16 +39,20 @@ Each `read`, `write` and `idle` is one M-cycle; the implementer advances the clo
 ## Step logic (`Cpu::step`)
 
 1. `Locked`: one idle cycle, return.
-2. `Halted`: one idle cycle and return while `pending_interrupts() == 0`; otherwise resume.
-3. If IME is set and an interrupt is pending: `dispatch_interrupt` and return (5 M-cycles: idle, idle, push the
-   return address high then low, idle). The return address is PC, or PC minus 1 when `halt_bug` is armed (the
-   bug is cleared). After the push the pending set is re-read: when empty, PC becomes
-   `CANCELLED_DISPATCH_VECTOR` (0x0000) and nothing is acknowledged; otherwise the lowest bit is acknowledged
-   and PC = 0x0040 + 8 * bit.
-4. Otherwise fetch the opcode with `bus.read(pc)`. If `halt_bug` is set, PC is not incremented this time and
-   the flag clears; else PC increments.
+2. `Halted`: one idle cycle and return while `pending_interrupts() == 0`; otherwise set `Running` and continue.
+3. Fetch the opcode with `bus.read(pc)` (this is the cycle whose tick the interrupt sampling follows, changed in
+   M2). If IME is set and `pending_interrupts() != 0` after the read, call `dispatch_interrupt` and return; the
+   fetched opcode is discarded and PC is unchanged.
+4. Otherwise, if `halt_bug` is set PC is not incremented this time and the flag clears; else PC increments.
 5. `instructions::execute(self, bus, opcode)`.
 6. If `ime_delay > 0`, decrement it; when it reaches 0, set IME.
+
+`dispatch_interrupt` (5 M-cycles counting the fetch read): clears IME; idle; idle; the return address is PC, or
+PC minus 1 when `halt_bug` is armed (the bug is cleared); the high byte is written; `pending_interrupts()` is
+sampled; the low byte is written; when the sample is empty PC becomes `CANCELLED_DISPATCH_VECTOR` (0x0000) and
+nothing is acknowledged, otherwise the lowest bit is acknowledged and PC = 0x0040 + 8 * bit. The pushes are
+written inline (not through `push_u16`) because the sample sits between them. Rules: [[SM83 CPU]],
+[[Interrupts]].
 
 Helpers: `fetch_u8`, `fetch_u16` (little endian), `push_u16` (high byte first), `pop_u16`, `read_r8` and
 `write_r8` with register index 0 to 7 meaning B, C, D, E, H, L, (HL), A. Free functions `low_field(opcode)`
@@ -104,6 +108,7 @@ write back.
 
 - STOP behaves as HALT and does not reset DIV; real STOP comes with the CGB speed switch (M11). The
   SingleStepTests files for STOP and HALT are skipped.
-- The interrupt-dispatch paths (cancelled dispatch, HALT bug armed at dispatch, `EI; EI`) have no test: the
-  vector bus reports no pending interrupts.
+- The SingleStepTests vector bus reports no pending interrupts, so dispatch is covered only by the mooneye
+  interrupt ROMs (`ie_push`, `intr_timing`, `rapid_di_ei`, `ei_sequence` and others in `tests/mooneye.rs`) and
+  blargg `cpu_instrs/02-interrupts`.
 - The vector test prints at most 20 failure messages.

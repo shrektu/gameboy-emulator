@@ -1,6 +1,6 @@
 ---
 tags: [adr, decision, testing]
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 # ADR-0006 Test ROMs downloaded never committed
@@ -37,7 +37,7 @@ pin in the script is enough. `.gitignore` lists `/test-roms`,
 
 ## Consequences
 
-- Tests panic with a "run scripts/fetch-test-roms.sh" message when data is missing (`tests/blargg_cpu_instrs.rs`,
+- Tests panic with a "run scripts/fetch-test-roms.sh" message when data is missing (`tests/common/mod.rs`,
   `cpu/tests.rs`).
 - CI caches `test-roms` keyed on the hash of the script, so changing a pin invalidates the cache.
 - Updating a pin means editing the script (version, checksum or commit) and noting it in [[Changelog]]; local

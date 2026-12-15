@@ -1,24 +1,24 @@
 ---
 tags: [project, roadmap, milestones]
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 # Roadmap
 
-Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2026-12-14.
+Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2026-12-15.
 
 ## Milestones
 
 | M | Scope | Exit criterion (README) | Status |
 | --- | --- | --- | --- |
-| M0 | Repository skeleton and CI | CI runs fmt, clippy, tests and three cross builds | Done (commit `208a179`) |
-| M1 | Cartridge (ROM only, MBC1), bus, SM83 CPU, basic timer and serial | Passes blargg `cpu_instrs` and the SingleStepTests | Complete after six review rounds and a simplification pass; lands with the M1 commit on `feature/m1-cpu-bus-cartridge` (uncommitted when this note was written) |
-| M2 | Exact timer and interrupt timing, joypad | Passes blargg `instr_timing`, `mem_timing` and the mooneye timer tests | Not started |
-| M3 | DMG PPU | Passes `dmg-acid2` | Not started |
+| M0 | Repository skeleton and CI | CI runs fmt, clippy, tests and three cross builds | Done (commit `208a179`, 2026-12-14) |
+| M1 | Cartridge (ROM only, MBC1), bus, SM83 CPU, basic timer and serial | Passes blargg `cpu_instrs` and the SingleStepTests | Done: merged into `master` as PR #1 (commit `bdbc16d`, merge `064b81f`, 2026-12-14, CI green) after six review rounds |
+| M2 | Exact timer and interrupt timing, OAM DMA, joypad | Passes blargg `instr_timing`, `mem_timing` and the mooneye timer, interrupt and OAM DMA tests | Done pending merge: implemented on `feature/m2-timing-dma-joypad` (uncommitted, 2026-12-15), all targeted suites pass |
+| M3 | DMG PPU (also exact VBlank timing) | Passes `dmg-acid2`; mooneye `di_timing-GS` and `halt_ime1_timing2-GS` moved here from M2 | Not started |
 | M4 | Speed measurement of the headless core on RP2350 and RP2040 dev boards | Picks the handheld MCU | Not started |
 | M5 | Desktop app with video, input and battery saves | (no explicit test criterion in README) | Not started |
 | M6 | APU and audio-paced timing | Passes blargg `dmg_sound` | Not started |
-| M7 | MBC2, MBC3 with RTC, MBC5 | (no explicit test criterion in README) | Not started |
+| M7 | MBC2, MBC3 with RTC, MBC5 | mooneye `oam_dma/sources-GS` (needs MBC5, moved here from M2); otherwise no explicit test criterion in README | Not started |
 | M8 | Browser build | (no explicit test criterion in README) | Not started |
 | M9 | Debugger in the desktop app | (no explicit test criterion in README) | Not started |
 | M10 | Handheld firmware on a dev board with LCD, I2S audio, SD card and ROM menu | (no explicit test criterion in README) | Not started |
@@ -41,7 +41,7 @@ Fixed during the M1 review rounds (each confirmed in code first):
 - Dispatch with the HALT bug armed pushes the HALT address, so HALT runs again after `RETI`.
 - Dispatch where the PC push overwrote IE and nothing stays pending jumps to 0x0000
   (`CANCELLED_DISPATCH_VECTOR`) instead of panicking.
-- A TIMA overflow from a DIV or TAC write raises TIMER on the next tick (`overflow_pending`, [[Timer]]).
+- A TIMA overflow from a DIV or TAC write raises TIMER on the next tick (`overflow_pending`; replaced by the M2 reload model, see [[Timer]]).
 - MBC1 takes its bank count from the header ROM size, rejects ROM above 2 MiB and RAM above 32 KiB; cartridges
   without a mapper accept ROM size code 0 and RAM up to 8 KiB; types 0x00 and 0x01 have no RAM chip, so their
   header RAM size code is ignored and RAM size is 0 (round 5; [[Cartridge header]], [[MBC1]]).
@@ -61,7 +61,29 @@ with `run_frame` in M3).
 
 Known out-of-scope gaps after M1 (belong to later milestones): no PPU rendering, no STAT modes, no LYC
 compare, no OAM DMA, VRAM and OAM always accessible ([[PPU timing]]), no joypad, no APU, no MBC2/3/5
-([[MBC1]]), no TIMA reload delay.
+([[MBC1]]), no TIMA reload delay. M2 closed the OAM DMA, joypad and TIMA reload gaps.
+
+## M2 in detail
+
+Scoped by a recon run of the M1 core against candidate ROMs (see [[Development]]): the failures were the TIMA
+reload delay (4 timer ROMs), `ie_push` and about 12 instruction-timing ROMs that rely on OAM DMA.
+
+Implemented (details in [[Changelog]]): per-M-cycle timer with the reload cycle ([[Timer]]); interrupt sampling
+during the opcode fetch and the new dispatch order ([[SM83 CPU]], [[Interrupts]]); OAM DMA ([[OAM DMA]]);
+joypad with the line-edge interrupt ([[Joypad]]).
+
+Results ([[Test results]]): all 498,000 vectors; 17 blargg ROMs; mooneye: 13 timer, 30 interrupt and
+instruction timing, 5 OAM DMA ROMs; 3 joypad tests; about 4 s for the whole suite. Review: three Codex rounds
+and a simplification pass; aislop 100/100, dupehound 0.0 percent.
+
+Moved out of M2:
+
+- `di_timing-GS` and `halt_ime1_timing2-GS` passed before M2 only because two errors cancelled (VBlank requested
+  too early by the M1 line counter, interrupts sampled too late); they need exact VBlank timing, so they move
+  to M3.
+- `oam_dma/sources-GS` needs MBC5: M7.
+- `boot_div-*`, `boot_hwio-*` (APU register reads, M6) and the `boot_regs` variants for dmg0, mgb and sgb are not
+  targeted; the core models the DMG ABC post-boot state.
 
 ## Dependency graph
 

@@ -1,11 +1,11 @@
 ---
 tags: [code, machine, api]
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 # machine module
 
-Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/machine.rs` (34 lines).
+Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/machine.rs` (44 lines).
 
 ## Responsibility
 
@@ -21,6 +21,7 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
     pub fn step(&mut self) -> u32;
     pub fn take_serial_output(&mut self) -> Option<u8>;
     pub fn cartridge_ram(&self) -> &[u8];
+    pub fn set_buttons(&mut self, pressed: Buttons);
 }
 ```
 
@@ -33,6 +34,8 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
   after (`wrapping_sub`, cast to `u32`).
 - `take_serial_output` returns the pending serial byte once ([[serial module]]). The slot is single: the host
   drains it after every `step`.
+- `set_buttons(pressed: Buttons)` replaces the pressed set; the JOYPAD interrupt follows the line-edge rule
+  ([[joypad module]], [[Joypad]]).
 - `cartridge_ram` returns the first `ram_size` bytes of the RAM buffer, for saving a battery RAM.
 
 ## Generics
@@ -44,13 +47,13 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
 ## Planned (not in code)
 
 `run_frame` (emulate to the next VBlank, hand lines to a `VideoSink`, samples to an `AudioSink`), a
-run-without-rendering mode, input, fixed integer audio sample rate ([[ADR-0005 No framebuffer in the core]]).
+run-without-rendering mode, fixed integer audio sample rate ([[ADR-0005 No framebuffer in the core]]).
 
 ## Tests
 
-Driven through `GameBoy` by `tests/blargg_cpu_instrs.rs` ([[Test suites]]).
+Driven through `GameBoy` by `tests/blargg.rs`, `tests/mooneye.rs` and `tests/joypad.rs` ([[Test suites]]).
 
 ## Known gaps
 
-- No `run_frame`, no input, no save-state API.
+- No `run_frame`, no save-state API. Input is only the pressed set via `set_buttons`.
 - `step` returns T-cycles as `u32`; the bus counter is `u64` and wraps.

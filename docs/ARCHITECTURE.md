@@ -38,6 +38,7 @@ different target with different profiles. It depends on `gb-core` by path.
 | `timer` | DIV and TIMA with the falling-edge behaviour of the hardware |
 | `joypad`, `serial` | P1 register and button state; serial port |
 | `interrupts` | IF and IE |
+| `dma` | OAM DMA transfer: start delay, one byte per M-cycle, OAM blocked while active |
 | `video` | pixel type (`u16`, RGB555), DMG palettes, conversions to RGBA8888 and RGB565 |
 
 ### Host API
@@ -79,8 +80,8 @@ unsupported mapper, or a RAM buffer smaller than the header asks for is rejected
 - `gb-core` depends on no crate of this repository. Its only external dependency is `bitflags`; every
   further one needs a reason written in the pull request.
 - Inside `gb-core`: `cpu` imports nothing but its own `Bus` trait. The peripherals (`cartridge`, `ppu`,
-  `apu`, `timer`, `joypad`, `serial`) do not import each other; `bus` wires them and carries interrupt
-  requests between them. Only `GameBoy` (from `machine`) and the cartridge header types `CartridgeHeader` and `CartridgeError` are public.
+  `apu`, `timer`, `joypad`, `serial`, `dma`) do not import each other; `bus` wires them and carries interrupt
+  requests between them. Only `GameBoy` (from `machine`), the input type `Buttons` and the cartridge header types `CartridgeHeader` and `CartridgeError` are public.
 - Hosts depend on `gb-core` and never on each other.
 - `gb-console` depends on `gb-core` and on the `embedded-hal`, `embedded-hal-async` and
   `embedded-graphics` traits, never on a HAL crate. Board crates depend on `gb-console` and one HAL.
@@ -98,7 +99,7 @@ unsupported mapper, or a RAM buffer smaller than the header asks for is rejected
 ## Tests
 
 - Tests drive `GameBoy` through its public API with test ROMs: blargg (text from the serial port),
-  mooneye (register signature at `LD B,B`), `dmg-acid2` and `cgb-acid2` (frame compared with the
+  mooneye (the Fibonacci signature 3, 5, 8, 13, 21, 34 sent over the serial port), `dmg-acid2` and `cgb-acid2` (frame compared with the
   reference image). The ROMs come from the `c-sp/game-boy-test-roms` release and are downloaded by
   `scripts/fetch-test-roms.sh`.
 - The CPU alone is checked against the SingleStepTests `sm83` JSON vectors, using a `Bus` that records

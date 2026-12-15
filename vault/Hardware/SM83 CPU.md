@@ -1,6 +1,6 @@
 ---
 tags: [hardware, cpu, sm83]
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 # SM83 CPU
@@ -64,20 +64,27 @@ accumulator rotates `RLCA`, `RRCA`, `RLA`, `RRA` clear Z, the `CB` versions set 
 
 ## Interrupt dispatch
 
-Checked at the start of a step: if IME is set and `pending_interrupts() != 0`, the step is an interrupt
-dispatch instead of an instruction ([[Interrupts]]). Sequence in the code: IME cleared; two idle cycles; PC
-pushed (two writes, high byte first); the pending set is read **again** after the push; the lowest set bit
-(highest priority) is acknowledged; PC becomes `0x0040 + 8 * bit`; one more idle cycle. That is five
-M-cycles.
+The interrupt check happens **during the opcode fetch cycle, after that cycle's tick** (changed in M2; M1
+checked before the fetch). Every non-halted step starts with the opcode read at PC. If IME is set and
+`pending_interrupts() != 0` after that read, the step becomes a dispatch and the fetched opcode is discarded
+with PC unchanged. Root cause of the change, found with the mooneye `timer/rapid_toggle` ROM: sampling before
+the fetch entered the handler one `DEC BC` late (BC = 0xFFD8 instead of 0xFFD9).
 
-- **Cancelled dispatch.** The push writes the high byte of PC first. When SP is 0x0000 that write lands on
-  0xFFFF and overwrites IE. If nothing is pending after the push, no bit is acknowledged and PC becomes
-  `CANCELLED_DISPATCH_VECTOR` (0x0000), as on hardware. This replaced the earlier shift-overflow panic
-  (fixed in M1 review).
+Sequence in the code (five M-cycles including the fetch read): fetch read; idle; idle; push of the PC high
+byte; the pending set is sampled **again**; push of the PC low byte; then the lowest set bit (highest
+priority) is acknowledged and PC becomes `0x0040 + 8 * bit`, or `CANCELLED_DISPATCH_VECTOR` (0x0000) when the
+second sample is empty. Design sources: mooneye-gb `core/src/cpu.rs` and `acceptance/interrupts/ie_push.s`.
+
+- **IE written by the push.** When SP is 0x0000 the high-byte push lands on 0xFFFF and overwrites IE. IE
+  written by the high-byte push cancels the dispatch (nothing pending: no bit is acknowledged, PC = 0x0000);
+  IE written by the low-byte push is too late to matter; with two interrupts pending the other one is taken.
+  These are `ie_push` rounds 1, 3 and 4. The M1 version panicked with a shift overflow in the empty case.
 - **Dispatch with the HALT bug armed.** When `EI` is immediately followed by `HALT` with an interrupt pending,
   the HALT bug is armed (`halt_bug`) and IME turns on at the end of the HALT step, so the next step is a
   dispatch. Dispatch clears the bug and pushes PC minus 1, which is the address of the `HALT`, so `HALT` runs
-  again after `RETI` (fixed in M1 review).
+  again after `RETI`.
+- **Halted CPU.** While `Halted`, a step is one idle cycle until `pending_interrupts() != 0`; then the state
+  becomes `Running` and the normal fetch-and-sample path runs.
 
 ## EI, DI, RETI
 
@@ -113,15 +120,12 @@ The eleven opcodes 0xD3, 0xDB, 0xDD, 0xE3, 0xE4, 0xEB, 0xEC, 0xED, 0xF4, 0xFC, 0
 (`CpuState::Locked`). A locked CPU idles forever: each step is one idle cycle, so time and peripherals keep
 running. This matches the rule in `docs/ARCHITECTURE.md` that the core never panics on guest behaviour.
 
-## Not modelled after M1
+## Not modelled after M2
 
 - STOP semantics beyond HALT: no DIV reset, no speed switch (M11).
-- The IE-push cases are implemented (post-push pending set, jump to 0x0000 when empty) but no test checks
-  them: the vectors report no pending interrupts and the blargg ROMs do not set SP to 0x0000 (assumed, not
-  verified).
-- Exact interrupt timing relative to the opcode fetch (the check happens at step start; M2).
+- Exact VBlank timing, needed by `di_timing-GS` and `halt_ime1_timing2-GS` (moved to M3, see [[Roadmap]]).
 
 ## Open questions
 
-- Whether `Cpu::step` should check for interrupts after the last cycle of an instruction instead of at the
-  start of the next step; equivalent for sequential execution but relevant when a debugger single-steps.
+- None recorded. The interrupt-dispatch paths are checked by the mooneye interrupt ROMs ([[Test results]]); the
+  SingleStepTests vectors report no pending interrupts, so they do not cover dispatch.

@@ -1,6 +1,6 @@
 ---
 tags: [workflow, development, ci]
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 # Development
@@ -66,12 +66,23 @@ are not built for the cross targets (only `gb-core` is built, not its tests).
 Every change goes through a bug-review loop until no confirmed findings remain (each finding is reproduced in
 code before a fix is routed; rejected findings are recorded as known gaps in the relevant notes), then a
 simplification pass, then the quality gates (clippy with `-D warnings`, aislop, dupehound), and only then the
-commit. The M1 work went through six Codex review rounds (round 6 found nothing in the core); the simplification pass ended at dupehound 0.0 percent
+commit. The M1 work went through six Codex review rounds (round 6 found nothing in the core) and the M2 work through three (round 3 clean); each simplification pass ended at dupehound 0.0 percent
 and aislop 100/100.
+
+## Planning a milestone
+
+Before planning a milestone, run the current core against the candidate test ROMs with a throw-away probe
+program outside the repository, then scope the milestone by what actually fails. Check the hardware behaviour
+in the reference emulator and in the test ROM sources instead of guessing. M2 followed this: the recon showed
+which timer, interrupt and instruction-timing ROMs failed, and the fixes were taken from mooneye-gb
+(`core/src/hardware.rs`, `core/src/hardware/timer.rs`, `core/src/cpu.rs`) and from the mooneye-test-suite
+sources (`acceptance/interrupts/ie_push.s`, `acceptance/timer/rapid_toggle.s`, `acceptance/di_timing-GS.s`,
+`acceptance/halt_ime1_timing2-GS.s`). Root causes were found with the failing ROMs (for example the late
+interrupt sampling with `rapid_toggle`). See [[Roadmap]] and [[Changelog]].
 
 ## Branch model
 
-- Main branch: `master`. Work branches `feature/*` from `master` (for example `feature/m1-cpu-bus-cartridge`).
+- Main branch: `master`. Work branches `feature/*` from `master` (for example `feature/m1-cpu-bus-cartridge`, merged as PR #1; `feature/m2-timing-dma-joypad`).
 - Pull requests run CI. Repository is private for now; licence proposal MIT OR Apache-2.0 ([[Goals]]).
 - Open question: merge policy (squash vs merge commit) is not decided.
 

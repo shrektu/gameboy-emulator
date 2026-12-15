@@ -4,6 +4,7 @@ use crate::bus::SystemBus;
 use crate::cartridge::{Cartridge, CartridgeError};
 use crate::cpu::Cpu;
 use crate::cpu::registers::Flags;
+use crate::joypad::Buttons;
 
 pub struct GameBoy<R, S> {
     cpu: Cpu,
@@ -35,5 +36,9 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
 
     pub fn cartridge_ram(&self) -> &[u8] {
         self.bus.cartridge_ram()
+    }
+
+    pub fn set_buttons(&mut self, pressed: Buttons) {
+        self.bus.set_buttons(pressed);
     }
 }

@@ -17,7 +17,6 @@ const REG_SCY: u16 = 0xFF42;
 const REG_SCX: u16 = 0xFF43;
 const REG_LY: u16 = 0xFF44;
 const REG_LYC: u16 = 0xFF45;
-const REG_DMA: u16 = 0xFF46;
 const REG_BGP: u16 = 0xFF47;
 const REG_OBP0: u16 = 0xFF48;
 const REG_OBP1: u16 = 0xFF49;
@@ -33,7 +32,6 @@ pub(crate) struct Ppu {
     scx: u8,
     ly: u8,
     lyc: u8,
-    dma: u8,
     bgp: u8,
     obp0: u8,
     obp1: u8,
@@ -53,7 +51,6 @@ impl Ppu {
             scx: 0,
             ly: 0,
             lyc: 0,
-            dma: 0,
             bgp: DMG_BGP,
             obp0: 0,
             obp1: 0,
@@ -113,7 +110,6 @@ impl Ppu {
             REG_SCX => self.scx,
             REG_LY => self.ly,
             REG_LYC => self.lyc,
-            REG_DMA => self.dma,
             REG_BGP => self.bgp,
             REG_OBP0 => self.obp0,
             REG_OBP1 => self.obp1,
@@ -131,7 +127,6 @@ impl Ppu {
             REG_SCX => self.scx = value,
             REG_LY => {}
             REG_LYC => self.lyc = value,
-            REG_DMA => self.dma = value,
             REG_BGP => self.bgp = value,
             REG_OBP0 => self.obp0 = value,
             REG_OBP1 => self.obp1 = value,

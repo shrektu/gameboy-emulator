@@ -1,11 +1,11 @@
 ---
 tags: [code, bus]
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 # bus module
 
-Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/bus.rs` (148 lines). Hardware:
+Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/bus.rs` (193 lines). Hardware:
 [[Memory map]].
 
 ## Responsibility
@@ -24,20 +24,30 @@ pub(crate) struct SystemBus<R, S> {
     timer: Timer,
     serial: Serial,
     ppu: Ppu,
+    dma: Dma,
+    joypad: Joypad,
     t_cycles: u64,
 }
 ```
 
 Methods: `new(cartridge)`, `t_cycles() -> u64`, `take_serial_output() -> Option<u8>`,
-`cartridge_ram() -> &[u8]`, and the private `tick_m_cycle`.
+`cartridge_ram() -> &[u8]`, `set_buttons(Buttons)` (forwards to the joypad and requests the JOYPAD interrupt when
+a line fell), and the private `read_dma_source` and `tick_m_cycle`.
 
 ## Behaviour
 
 - `ROM_END`, `RAM_START` and `RAM_END` are imported from `cartridge` (single definition); the other region
   constants are local to `bus.rs`.
-- `tick_m_cycle` adds 4 to `t_cycles` (wrapping), then calls `timer.tick(4)` (TIMER interrupt on overflow),
-  `serial.tick(4)` (SERIAL on transfer end), `ppu.tick(4)` (VBLANK when LY becomes 144) and requests the
-  interrupts on the controller. The order is timer, serial, PPU.
+- `tick_m_cycle` first asks `dma.next_transfer()`; when a byte is due it reads the source with `read_dma_source`
+  and writes it into OAM through `ppu.write_oam`. Then it adds 4 to `t_cycles` (wrapping) and calls
+  `timer.tick()` (TIMER interrupt in the reload cycle), `serial.tick(4)` (SERIAL on transfer end) and
+  `ppu.tick(4)` (VBLANK when LY becomes 144), requesting the interrupts on the controller. The order is DMA,
+  timer, serial, PPU.
+- `read_dma_source` maps source addresses: cartridge for ROM and cartridge RAM, VRAM, WRAM, and everything from
+  0xE000 upward as the WRAM mirror ([[OAM DMA]]).
+- OAM reads return 0xFF and OAM writes are ignored while `dma.is_active()`. Only OAM is blocked.
+- Register 0xFF46 is matched before the PPU range and goes to `Dma`; 0xFF00 goes to `Joypad`. Writes to P1
+  request the JOYPAD interrupt when a line falls.
 - `read`, `write` and `idle` each call `tick_m_cycle` first, then do the access (`idle` does nothing more).
 - Address dispatch is one `match` per direction; regions in [[Memory map]]. Unmapped reads return 0xFF
   (`OPEN_BUS`), unmapped writes are ignored. 0xFEA0-0xFEFF reads 0x00.
@@ -45,11 +55,11 @@ Methods: `new(cartridge)`, `t_cycles() -> u64`, `take_serial_output() -> Option<
 
 ## Tests
 
-No unit tests of its own; exercised through the blargg ROMs ([[Test suites]]).
+No unit tests of its own; exercised through the blargg, mooneye and joypad tests ([[Test suites]]).
 
 ## Known gaps
 
-- No joypad (0xFF00), sound, OAM DMA or CGB registers; those addresses are open bus or plain PPU storage.
-- No VRAM and OAM access restriction.
-- The access happens after the tick; whether a peripheral register read should see the state before or after
-  the M-cycle's own tick is not verified against mooneye (M2 criterion; open question).
+- No sound or CGB registers; those addresses are open bus.
+- No PPU-driven VRAM and OAM access restriction (M3); the only OAM block is the DMA one.
+- Each access happens after its cycle's tick. The passing blargg `mem_timing` and mooneye timer, interrupt and
+  OAM DMA ROMs are the evidence that this order is right for the covered cases.

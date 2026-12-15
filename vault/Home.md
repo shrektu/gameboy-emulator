@@ -1,6 +1,6 @@
 ---
 tags: [home, index]
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 # Game Boy emulator knowledge base
@@ -9,8 +9,8 @@ Long-term memory of the project: what the real hardware does, what this code mod
 made, what the tests say, and what is still missing. Every commit updates the [[Changelog]] and the notes it
 touches (see [[Development]]). Code carries no comments, so the explanations live here and in `docs/`.
 
-Current state (2026-12-14): M0 done, M1 complete after six review rounds on `feature/m1-cpu-bus-cartridge`
-(commit pending). See [[Roadmap]].
+Current state (2026-12-15): M0 and M1 done (M1 merged as PR #1), M2 implemented on
+`feature/m2-timing-dma-joypad` and pending commit and merge. See [[Roadmap]].
 
 ## Project
 
@@ -33,11 +33,13 @@ Current state (2026-12-14): M0 done, M1 complete after six review rounds on `fea
 
 - [[Memory map]] - address space, regions, echo RAM, open bus behaviour.
 - [[SM83 CPU]] - registers, flags, timing rules, EI delay, HALT and the HALT bug, STOP, illegal opcodes, interrupt dispatch.
-- [[Interrupts]] - IF, IE, the five sources, vectors and priority.
+- [[Interrupts]] - IF, IE, the five sources, vectors and priority, sampling during the fetch.
 - [[Cartridge header]] - header fields, checksum, ROM and RAM size codes.
 - [[MBC1]] - the mapper: registers, banking modes, wrapping.
-- [[Timer]] - the 16-bit counter, DIV, TIMA, falling-edge rule.
+- [[Timer]] - the 16-bit counter, DIV, TIMA, falling-edge rule, the reload cycle.
 - [[Serial port]] - SB and SC, the transfer as modelled, how test ROMs print.
+- [[OAM DMA]] - the transfer timeline, OAM blocking, sources, FF46.
+- [[Joypad]] - P1, buttons, the line-edge JOYPAD interrupt.
 - [[PPU timing]] - what M1 models (LY, 154 lines, VBlank) and what is missing.
 
 ## Code (crates/gb-core)
@@ -51,6 +53,8 @@ Current state (2026-12-14): M0 done, M1 complete after six review rounds on `fea
 - [[serial module]] - `Serial`.
 - [[ppu module]] - `Ppu` stub: line counter, VRAM, OAM, registers.
 - [[interrupts module]] - `InterruptController`.
+- [[dma module]] - `Dma` state machine for OAM DMA.
+- [[joypad module]] - `Joypad` and the public `Buttons`.
 
 ## Testing
 

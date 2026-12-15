@@ -3,11 +3,14 @@
 mod bus;
 mod cartridge;
 mod cpu;
+mod dma;
 mod interrupts;
+mod joypad;
 mod machine;
 mod ppu;
 mod serial;
 mod timer;
 
 pub use cartridge::{CartridgeError, CartridgeHeader};
+pub use joypad::Buttons;
 pub use machine::GameBoy;

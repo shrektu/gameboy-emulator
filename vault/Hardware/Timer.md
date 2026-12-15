@@ -1,6 +1,6 @@
 ---
 tags: [hardware, timer]
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 # Timer
@@ -12,15 +12,17 @@ Part of [[Home]]. Reference for DIV, TIMA, TMA and TAC as modelled. Code: [[time
 | Address | Name | Behaviour in the core |
 | --- | --- | --- |
 | 0xFF04 | DIV | Reads the upper 8 bits of the internal 16-bit counter; any write resets the whole counter to 0 |
-| 0xFF05 | TIMA | Timer counter; writes store directly |
-| 0xFF06 | TMA | Reload value; writes store directly |
+| 0xFF05 | TIMA | Timer counter; a write stores the value, except in the reload cycle (see Overflow and reload) |
+| 0xFF06 | TMA | Reload value; a write stores the value, and in the reload cycle it also lands in TIMA |
 | 0xFF07 | TAC | Bit 2 enable, bits 1-0 frequency select; reads with unused bits 3-7 set (`| 0xF8`) |
 
 Post-boot: internal counter 0xABCC (DIV reads 0xAB), TIMA = TMA = TAC = 0 ([[ADR-0007 Post-boot state instead of a boot ROM]]).
 
 ## The counter and the falling-edge rule
 
-A 16-bit counter increments every T-cycle. A "timer signal" is the selected counter bit ANDed with the enable
+A 16-bit counter advances by 4 on every M-cycle (one `Timer::tick` per M-cycle; M1 stepped it one T-cycle at a
+time). It is conceptually a T-cycle counter: all four selected bits are bit 3 or higher, so the 4-step advance
+cannot skip a falling edge. A "timer signal" is the selected counter bit ANDed with the enable
 bit of TAC. TIMA increments when the signal goes from 1 to 0 (falling edge). The selected bit depends on
 TAC bits 1-0:
 
@@ -39,19 +41,24 @@ Because the edge, not the clock, drives TIMA, three things can cause an incremen
 2. A write to DIV: the counter becomes 0, so a signal that was 1 falls to 0.
 3. A write to TAC that disables the timer or switches to a bit that is 0 while the old one was 1.
 
-## Overflow
+## Overflow and reload
 
-When TIMA is incremented from 0xFF it takes the value of TMA immediately and a TIMER interrupt is reported to
-the bus ([[Interrupts]]). For an increment caused by counting, the interrupt is reported by the same
-`Timer::tick`. For an increment caused by a DIV or TAC write, the overflow is remembered
-(`overflow_pending`) and reported by the next `tick`, i.e. at the next M-cycle (fixed in M1 review; before
-that the interrupt was lost).
+Added in M2, from mooneye-gb `core/src/hardware/timer.rs` and the mooneye timer ROMs:
+
+1. When TIMA is incremented from 0xFF it becomes 0 and a reload is marked pending (`reload_pending`). No
+   interrupt yet; TIMA reads 0 until the reload cycle.
+2. In the next M-cycle (the *reload cycle*) `tick` loads TMA into TIMA and returns true, so the bus requests
+   the TIMER interrupt in that cycle.
+3. A write to TIMA in the cycle of the overflow (while the reload is pending) stores the value and cancels the
+   reload and the interrupt.
+4. A write to TIMA in the reload cycle is ignored (`reloaded_this_cycle`).
+5. A write to TMA in the reload cycle stores TMA and also writes TIMA with the same value.
+6. An increment caused by a DIV or TAC write overflows the same way: reload one M-cycle later. In the reload
+   cycle no new falling-edge increment is taken.
+
+M1 reloaded at once and delivered the interrupt through a one-tick `overflow_pending` flag; that was replaced.
 
 ## Known gaps
 
-- No TIMA reload delay: hardware reloads TIMA from TMA one M-cycle after the overflow and during that cycle
-  TIMA reads 0; the core reloads at once. This is part of M2 (mooneye timer tests, see [[Roadmap]]).
-- The deferred interrupt after a DIV or TAC write is a simple one-tick delay, not a model of the hardware
-  reload cycle.
-- No special cases for writes to TIMA or TMA in the cycle of the reload.
+- No test inspects the timer in isolation; the 13 mooneye timer ROMs and blargg cover it ([[Test results]]).
 - DIV is not affected by STOP in the core (STOP is modelled as HALT, see [[SM83 CPU]]).

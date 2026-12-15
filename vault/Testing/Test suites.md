@@ -1,6 +1,6 @@
 ---
 tags: [testing, suites]
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 # Test suites
@@ -42,20 +42,61 @@ Directories seen in the collection on 2026-12-14: `blargg`, `mooneye-test-suite`
 - Not covered by the vectors: interrupt dispatch and HALT wake-up, because the test bus reports no pending
   interrupts.
 
-## blargg cpu_instrs
+## blargg
 
-- Twelve ROMs under `blargg/cpu_instrs/`: eleven individual (`01-special` to `11-op a,(hl)`) and the combined
-  `cpu_instrs.gb`.
-- Judged by the serial output: the harness runs `GameBoy::step` and collects bytes from
+- 17 ROMs in `tests/blargg.rs`, one test function each: `blargg/cpu_instrs/` (eleven individual ROMs
+  `01-special` to `11-op a,(hl)` and the combined `cpu_instrs.gb`), `blargg/instr_timing/instr_timing.gb`, and
+  `blargg/mem_timing/` (three individual ROMs `01-read_timing`, `02-write_timing`, `03-modify_timing` and the
+  combined `mem_timing.gb`).
+- Judged by the serial output: the harness (`common::run_serial`) runs `GameBoy::step` and collects bytes from
   `take_serial_output()`; the test passes when the text contains "Passed" and stops early when it contains
   "Failed". The limit is 60 seconds of emulated time (`60 * 4,194,304` T-cycles).
-- File: `crates/gb-core/tests/blargg_cpu_instrs.rs`, one test function per ROM (12 tests).
+- M1 had `tests/blargg_cpu_instrs.rs` with the 12 `cpu_instrs` tests; M2 replaced it with `tests/blargg.rs`.
+
+## mooneye (acceptance)
+
+- `tests/mooneye.rs` runs ROMs from `mooneye-test-suite/acceptance/` in three tests and collects failures into
+  one assertion naming the failed ROMs:
+  - `timer`: the 13 ROMs `timer/div_write`, `rapid_toggle`, `tim00`, `tim00_div_trigger`, `tim01`,
+    `tim01_div_trigger`, `tim10`, `tim10_div_trigger`, `tim11`, `tim11_div_trigger`, `tima_reload`,
+    `tima_write_reloading`, `tma_write_reloading`.
+  - `interrupts_and_instruction_timing`: 30 ROMs (`ei_sequence`, `ei_timing`, `halt_ime0_ei`,
+    `halt_ime0_nointr_timing`, `halt_ime1_timing`, `if_ie_registers`, `intr_timing`, `rapid_di_ei`,
+    `reti_intr_timing`, `reti_timing`, `div_timing`, `pop_timing`, `push_timing`, `ret_timing`,
+    `ret_cc_timing`, `rst_timing`, `add_sp_e_timing`, `ld_hl_sp_e_timing`, `call_timing`, `call_timing2`,
+    `call_cc_timing`, `call_cc_timing2`, `jp_timing`, `jp_cc_timing`, `boot_regs-dmgABC`, `instr/daa`,
+    `bits/mem_oam`, `bits/reg_f`, `bits/unused_hwio-GS`, `interrupts/ie_push`).
+  - `oam_dma`: `oam_dma/basic`, `oam_dma/reg_read`, `oam_dma_restart`, `oam_dma_start`, `oam_dma_timing`.
+- Judged by the serial port, not by a register signature: the ROM passes when the last six serial bytes are
+  3, 5, 8, 13, 21, 34 and fails when they are 0x42 six times. The limit is 120 s of emulated time per ROM.
+  (`docs/ARCHITECTURE.md` still describes mooneye as a register signature at `LD B,B`; the code reads serial.)
+
+## Joypad tests
+
+`tests/joypad.rs` builds tiny 32 KiB ROMs in memory (valid header checksum, a JOYPAD handler at 0x0060, a
+serial send subroutine at 0x0200) and checks through the serial output, with a limit of 1/100 s of emulated
+time:
+
+- `p1_selects_dpad_and_buttons`: with LEFT and A pressed, P1 reads 0xED with directions selected and 0xDE with
+  buttons selected.
+- `pressing_button_requests_joypad_interrupt`: pressing START with the button group selected runs the handler
+  (it sends 0x60).
+- `pressing_button_with_no_group_selected_requests_no_interrupt`: the same press with no group selected sends
+  nothing. Mutation-checked: making every key press raise the interrupt makes this test fail.
+
+## Shared helpers
+
+`tests/common/mod.rs`: `load_rom(relative)` (reads from `test-roms/game-boy-test-roms/` and names the fetch
+script when a file is missing), `game_boy(rom)` (parses the header, allocates the RAM, builds `GameBoy`),
+`run_serial(gb, max_t_cycles, done)` (steps until `done` accepts the collected bytes or time runs out) and
+`T_CYCLES_PER_SECOND`.
 
 ## Planned suites ([[Roadmap]])
 
 | Milestone | Suite | Judged by |
 | --- | --- | --- |
-| M2 | blargg `instr_timing`, `mem_timing`; mooneye timer tests | blargg: serial text; mooneye: register signature when `LD B,B` executes (`docs/ARCHITECTURE.md`) |
+| M3 | mooneye `di_timing-GS`, `halt_ime1_timing2-GS` (need exact VBlank timing) | mooneye serial signature |
+| M7 | mooneye `oam_dma/sources-GS` (needs MBC5) | mooneye serial signature |
 | M3 | `dmg-acid2` | frame compared with the reference image |
 | M6 | blargg `dmg_sound` | serial text |
 | M11 | `cgb-acid2` | frame compared with the reference image |
@@ -67,7 +108,9 @@ Open question: how the harness will compare images (pixel exact vs tolerance) is
 ```sh
 scripts/fetch-test-roms.sh
 cargo test --workspace
-cargo test -p gb-core --test blargg_cpu_instrs
+cargo test -p gb-core --test blargg
+cargo test -p gb-core --test mooneye
+cargo test -p gb-core --test joypad
 cargo test -p gb-core sm83_single_step_tests
 ```
 
