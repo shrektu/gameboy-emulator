@@ -1,0 +1,375 @@
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use eframe::egui;
+use gb_core::video::{DMG_SHADES, Pixel, SCREEN_HEIGHT, SCREEN_WIDTH, VideoSink, to_rgba8888};
+use gb_core::{Buttons, CartridgeError, CartridgeHeader, GameBoy};
+
+use crate::battery::{self, LoadedSave};
+
+const T_CYCLES_PER_FRAME: u64 = 70_224;
+const CPU_CLOCK_HZ: u64 = 4_194_304;
+const NANOS_PER_SEC: u64 = 1_000_000_000;
+const FRAME_DURATION: Duration = cycles_to_duration(T_CYCLES_PER_FRAME);
+const MAX_FRAMES_BEHIND: u32 = 4;
+const SAVE_INTERVAL: Duration = Duration::from_secs(2);
+const RGBA_BYTES_PER_PIXEL: usize = 4;
+const ROW_BYTE_LEN: usize = SCREEN_WIDTH * RGBA_BYTES_PER_PIXEL;
+pub const FRAME_BYTE_LEN: usize = ROW_BYTE_LEN * SCREEN_HEIGHT;
+
+type Machine = GameBoy<Vec<u8>, Vec<u8>>;
+
+pub enum Command {
+    SetButtons(Buttons),
+    SetPaused(bool),
+    Stop,
+}
+
+#[derive(Debug)]
+pub enum StartError {
+    Io(std::io::Error),
+    Cartridge(CartridgeError),
+}
+
+impl std::fmt::Display for StartError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StartError::Io(err) => write!(f, "failed to read ROM: {err}"),
+            StartError::Cartridge(err) => write!(f, "invalid ROM: {err:?}"),
+        }
+    }
+}
+
+struct RgbaVideoSink {
+    pixels: Vec<u8>,
+    delivered_any: bool,
+}
+
+impl RgbaVideoSink {
+    fn new() -> Self {
+        Self {
+            pixels: vec![0; FRAME_BYTE_LEN],
+            delivered_any: false,
+        }
+    }
+
+    fn reset_frame(&mut self) {
+        self.delivered_any = false;
+    }
+
+    fn fill_white(&mut self) {
+        self.pixels
+            .as_chunks_mut::<RGBA_BYTES_PER_PIXEL>()
+            .0
+            .fill(to_rgba8888(DMG_SHADES[0]));
+    }
+}
+
+impl VideoSink for RgbaVideoSink {
+    fn line(&mut self, y: u8, pixels: &[Pixel; SCREEN_WIDTH]) {
+        self.delivered_any = true;
+        let row = usize::from(y);
+        if row >= SCREEN_HEIGHT {
+            return;
+        }
+        let row_start = row * ROW_BYTE_LEN;
+        let row_bytes = &mut self.pixels[row_start..row_start + ROW_BYTE_LEN];
+        let row_pixels = row_bytes.as_chunks_mut::<RGBA_BYTES_PER_PIXEL>().0;
+        for (rgba, &pixel) in row_pixels.iter_mut().zip(pixels) {
+            *rgba = to_rgba8888(pixel);
+        }
+    }
+}
+
+struct BatteryState {
+    path: PathBuf,
+    last_saved: Vec<u8>,
+    last_check: Instant,
+    warning: Arc<Mutex<Option<String>>>,
+}
+
+impl BatteryState {
+    fn maybe_save(&mut self, ram: &[u8]) {
+        if self.last_check.elapsed() < SAVE_INTERVAL {
+            return;
+        }
+        self.last_check = Instant::now();
+        self.save_if_dirty(ram);
+    }
+
+    fn save_if_dirty(&mut self, ram: &[u8]) {
+        if ram == self.last_saved.as_slice() {
+            return;
+        }
+        if let Err(err) = battery::store(&self.path, ram) {
+            let msg = format!(
+                "failed to write battery save {}: {err}",
+                self.path.display()
+            );
+            eprintln!("{msg}");
+            *lock(&self.warning) = Some(msg);
+            return;
+        }
+        *lock(&self.warning) = None;
+        self.last_saved.clear();
+        self.last_saved.extend_from_slice(ram);
+    }
+}
+
+pub struct EmulatorHandle {
+    tx: Sender<Command>,
+    frame: Arc<Mutex<Vec<u8>>>,
+    save_warning: Arc<Mutex<Option<String>>>,
+    join: Option<JoinHandle<()>>,
+}
+
+impl EmulatorHandle {
+    pub fn start(rom_path: &Path, ctx: Option<egui::Context>) -> Result<Self, StartError> {
+        let rom = std::fs::read(rom_path).map_err(StartError::Io)?;
+        let header = CartridgeHeader::parse(&rom).map_err(StartError::Cartridge)?;
+        let ram_size = header.ram_size();
+        let save_path = battery::save_path(rom_path);
+        let LoadedSave {
+            data: ram,
+            can_save,
+            warning: initial_warning,
+            resolved_path,
+        } = if header.has_battery() && ram_size > 0 {
+            battery::load(&save_path, ram_size)
+        } else {
+            LoadedSave {
+                data: vec![0; ram_size],
+                can_save: false,
+                warning: None,
+                resolved_path: save_path,
+            }
+        };
+        let last_saved = ram.clone();
+        let gb = GameBoy::new(rom, ram).map_err(StartError::Cartridge)?;
+
+        let frame = Arc::new(Mutex::new(vec![0; FRAME_BYTE_LEN]));
+        let thread_frame = Arc::clone(&frame);
+        let save_warning = Arc::new(Mutex::new(initial_warning));
+        let (tx, rx) = mpsc::channel();
+        let battery = can_save.then(|| BatteryState {
+            path: resolved_path,
+            last_saved,
+            last_check: Instant::now(),
+            warning: Arc::clone(&save_warning),
+        });
+
+        let join = thread::spawn(move || run_loop(gb, rx, thread_frame, ctx, battery));
+
+        Ok(Self {
+            tx,
+            frame,
+            save_warning,
+            join: Some(join),
+        })
+    }
+
+    pub fn save_warning(&self) -> Option<String> {
+        lock(&self.save_warning).clone()
+    }
+
+    pub fn set_buttons(&self, buttons: Buttons) {
+        let _ = self.tx.send(Command::SetButtons(buttons));
+    }
+
+    pub fn set_paused(&self, paused: bool) {
+        let _ = self.tx.send(Command::SetPaused(paused));
+    }
+
+    pub fn copy_frame(&self, out: &mut Vec<u8>) {
+        out.clone_from(&lock(&self.frame));
+    }
+
+    pub fn stop(&mut self) -> Option<String> {
+        let _ = self.tx.send(Command::Stop);
+        if let Some(join) = self.join.take() {
+            let _ = join.join();
+        }
+        self.save_warning()
+    }
+}
+
+impl Drop for EmulatorHandle {
+    fn drop(&mut self) {
+        let _ = self.stop();
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+const fn cycles_to_duration(cycles: u64) -> Duration {
+    Duration::from_nanos((cycles * NANOS_PER_SEC) / CPU_CLOCK_HZ)
+}
+
+fn save_battery(battery: &mut Option<BatteryState>, gb: &Machine) {
+    if let Some(bat) = battery.as_mut() {
+        bat.save_if_dirty(gb.cartridge_ram());
+    }
+}
+
+fn run_loop(
+    mut gb: Machine,
+    rx: Receiver<Command>,
+    frame: Arc<Mutex<Vec<u8>>>,
+    ctx: Option<egui::Context>,
+    mut battery: Option<BatteryState>,
+) {
+    let mut sink = RgbaVideoSink::new();
+    let mut paused = false;
+    let mut deadline = Instant::now() + FRAME_DURATION;
+
+    loop {
+        while let Ok(cmd) = rx.try_recv() {
+            match cmd {
+                Command::SetButtons(buttons) => gb.set_buttons(buttons),
+                Command::SetPaused(p) => {
+                    paused = p;
+                    if paused {
+                        save_battery(&mut battery, &gb);
+                    }
+                    deadline = Instant::now() + FRAME_DURATION;
+                }
+                Command::Stop => {
+                    save_battery(&mut battery, &gb);
+                    return;
+                }
+            }
+        }
+
+        if paused {
+            match rx.recv() {
+                Ok(Command::SetButtons(buttons)) => gb.set_buttons(buttons),
+                Ok(Command::SetPaused(p)) => {
+                    paused = p;
+                    deadline = Instant::now() + FRAME_DURATION;
+                }
+                Ok(Command::Stop) | Err(_) => {
+                    save_battery(&mut battery, &gb);
+                    return;
+                }
+            }
+            continue;
+        }
+
+        sink.reset_frame();
+        let cycles = gb.run_frame(&mut sink);
+        if !sink.delivered_any {
+            sink.fill_white();
+        }
+        lock(&frame).copy_from_slice(&sink.pixels);
+        if let Some(ctx) = ctx.as_ref() {
+            ctx.request_repaint();
+        }
+        if let Some(bat) = battery.as_mut() {
+            bat.maybe_save(gb.cartridge_ram());
+        }
+
+        let frame_time = cycles_to_duration(u64::from(cycles));
+        let now = Instant::now();
+        if deadline > now {
+            thread::sleep(deadline - now);
+        }
+        if now.saturating_duration_since(deadline) > FRAME_DURATION * MAX_FRAMES_BEHIND {
+            deadline = now + frame_time;
+        } else {
+            deadline += frame_time;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::unique_temp_dir;
+
+    const ROM_LEN: usize = 32 * 1024;
+    const ENTRY_POINT: usize = 0x0100;
+    const CARTRIDGE_TYPE_ADDR: usize = 0x0147;
+    const ROM_SIZE_ADDR: usize = 0x0148;
+    const RAM_SIZE_ADDR: usize = 0x0149;
+    const CHECKSUM_START: usize = 0x0134;
+    const CHECKSUM_END: usize = 0x014C;
+    const HEADER_CHECKSUM_ADDR: usize = 0x014D;
+    const TYPE_MBC1_RAM_BATTERY: u8 = 0x03;
+    const ROM_SIZE_32_KIB: u8 = 0x00;
+    const RAM_SIZE_8_KIB: u8 = 0x02;
+    const RAM_LEN: usize = 8 * 1024;
+    const FIRST_RAM_BYTE: u8 = 0x42;
+    const SECOND_RAM_BYTE: u8 = 0xBE;
+    const LD_A_IMM: u8 = 0x3E;
+    const LD_ADDR_A: u8 = 0xEA;
+    const JR: u8 = 0x18;
+    const JR_SELF_OFFSET: u8 = 0xFE;
+    const RAM_ENABLE_VALUE: u8 = 0x0A;
+    const RAM_ENABLE_ADDR: u16 = 0x0000;
+    const EXTERNAL_RAM_START: u16 = 0xA000;
+    const POLL_INTERVAL: Duration = Duration::from_millis(5);
+    const WAIT_TIMEOUT: Duration = Duration::from_secs(2);
+
+    fn store_byte(value: u8, addr: u16) -> [u8; 5] {
+        let [low, high] = addr.to_le_bytes();
+        [LD_A_IMM, value, LD_ADDR_A, low, high]
+    }
+
+    fn build_mbc1_battery_rom() -> Vec<u8> {
+        let mut rom = vec![0; ROM_LEN];
+        let mut code = [
+            store_byte(RAM_ENABLE_VALUE, RAM_ENABLE_ADDR),
+            store_byte(FIRST_RAM_BYTE, EXTERNAL_RAM_START),
+            store_byte(SECOND_RAM_BYTE, EXTERNAL_RAM_START + 1),
+        ]
+        .concat();
+        code.extend([JR, JR_SELF_OFFSET]);
+        rom[ENTRY_POINT..ENTRY_POINT + code.len()].copy_from_slice(&code);
+        rom[CARTRIDGE_TYPE_ADDR] = TYPE_MBC1_RAM_BATTERY;
+        rom[ROM_SIZE_ADDR] = ROM_SIZE_32_KIB;
+        rom[RAM_SIZE_ADDR] = RAM_SIZE_8_KIB;
+        let mut checksum: u8 = 0;
+        for &byte in &rom[CHECKSUM_START..=CHECKSUM_END] {
+            checksum = checksum.wrapping_sub(byte).wrapping_sub(1);
+        }
+        rom[HEADER_CHECKSUM_ADDR] = checksum;
+        rom
+    }
+
+    #[test]
+    fn emulator_thread_writes_battery_save_on_stop() {
+        let dir = unique_temp_dir("emu_test");
+        let rom_path = dir.join("test.gb");
+        std::fs::write(&rom_path, build_mbc1_battery_rom()).expect("write rom");
+
+        let mut handle = EmulatorHandle::start(&rom_path, None).expect("start emulator");
+        let start = Instant::now();
+        let mut frame_buf = Vec::new();
+        loop {
+            handle.copy_frame(&mut frame_buf);
+            if frame_buf.iter().any(|&b| b != 0) {
+                break;
+            }
+            assert!(
+                start.elapsed() < WAIT_TIMEOUT,
+                "timed out waiting for first frame"
+            );
+            thread::sleep(POLL_INTERVAL);
+        }
+        handle.stop();
+
+        let sav = std::fs::read(battery::save_path(&rom_path)).expect("read sav");
+        assert_eq!(sav.len(), RAM_LEN);
+        assert_eq!(sav[0], FIRST_RAM_BYTE);
+        assert_eq!(sav[1], SECOND_RAM_BYTE);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

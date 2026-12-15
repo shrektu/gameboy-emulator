@@ -10,7 +10,8 @@ made, what the tests say, and what is still missing. Every commit updates the [[
 touches (see [[Development]]). Code carries no comments, so the explanations live here and in `docs/`.
 
 Current state (2026-12-15): M0 to M3 done (M1, M2 and M3 merged as PR #1, PR #2 and PR #3); M4 (speed
-measurement) is deferred until dev boards exist and M5 (desktop app) is next. See [[Roadmap]].
+measurement) is deferred until dev boards exist; M5 (desktop app) is implemented on `feature/m5-desktop` and
+awaiting a manual check. See [[Roadmap]].
 
 ## Project
 
@@ -29,6 +30,7 @@ measurement) is deferred until dev boards exist and M5 (desktop app) is next. Se
 - [[ADR-0006 Test ROMs downloaded never committed]] - pinned downloads with a checksum.
 - [[ADR-0007 Post-boot state instead of a boot ROM]] - registers start as after the boot ROM.
 - [[ADR-0008 HALT exit without an extra fetch cycle]] - why a halted CPU reads the opcode every M-cycle.
+- [[ADR-0009 Wall-clock pacing until the APU exists]] - how the desktop app is paced in M5.
 
 ## Hardware reference (as this project models it)
 
@@ -58,6 +60,14 @@ measurement) is deferred until dev boards exist and M5 (desktop app) is next. Se
 - [[interrupts module]] - `InterruptController`.
 - [[dma module]] - `Dma` state machine for OAM DMA.
 - [[joypad module]] - `Joypad` and the public `Buttons`.
+
+## Code (apps/gb-desktop)
+
+- [[gb-desktop overview]] - crate layout, threads, data flow between the UI and the emulation thread.
+- [[gb-desktop app module]] - `GbApp`: window, menus, drag-and-drop, texture.
+- [[gb-desktop emulator module]] - emulation thread, `EmulatorHandle`, wall-clock pacing.
+- [[gb-desktop input module]] - keyboard and gamepad bindings.
+- [[gb-desktop battery module]] - `.sav` load and store.
 
 ## Testing
 

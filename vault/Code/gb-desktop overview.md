@@ -1,0 +1,84 @@
+---
+tags: [code, gb-desktop, host, desktop]
+updated: 2026-12-15
+---
+
+# gb-desktop overview
+
+Part of [[Home]]. Crate: `apps/gb-desktop` (package `gb-desktop`, workspace member through `members =
+["crates/*", "apps/*"]`). State: M5, implemented on `feature/m5-desktop` and awaiting a manual check on Sebastian's
+other PC; not merged and not ticked in the README ([[Roadmap]]). Design: [[ADR-0004 Browser host without egui]]
+covers the browser; the desktop stack is in `docs/ARCHITECTURE.md`.
+
+## Dependencies and rules
+
+- `gb-core` by path, `eframe` 0.38, `gilrs` 0.11, `rfd` 0.18 ([[Toolchain and crates]]). `gb-desktop` depends on
+  `gb-core` only, never on another host ([[gb-core overview]]). cpal (audio) is in the plan but not yet a
+  dependency; audio arrives with M6.
+- Same workspace lints as the core (`unsafe_code = "forbid"`, clippy `all`). The CI job installs `libudev-dev`
+  for gilrs ([[Development]]).
+
+## Layout
+
+| File | Lines | Note |
+| --- | --- | --- |
+| `src/main.rs` | 27 | entry point: first command-line argument is an optional ROM path; opens a window sized for 4x scale |
+| `src/app.rs` | 202 | [[gb-desktop app module]]: window, menus, texture, drag-and-drop |
+| `src/emulator.rs` | 375 | [[gb-desktop emulator module]]: the emulation thread and its handle |
+| `src/input.rs` | 99 | [[gb-desktop input module]]: keyboard and gamepad to `Buttons` |
+| `src/battery.rs` | 182 | [[gb-desktop battery module]]: `.sav` files |
+| `src/test_support.rs` | 14 | test only: `unique_temp_dir` |
+
+Run: `cargo run --release -p gb-desktop -- path/to/rom.gb` (README).
+
+## Threads and data flow
+
+```mermaid
+graph LR
+    ui[UI thread: eframe App, GbApp]
+    input[InputState: keyboard and gilrs]
+    emu[Emulation thread: run_loop]
+    core[gb-core GameBoy]
+    disk[(.sav file)]
+    input -->|Buttons| ui
+    ui -->|Command: SetButtons, SetPaused, Stop| emu
+    emu --> core
+    core -->|VideoSink lines| emu
+    emu -->|RGBA frame in Arc Mutex| ui
+    emu -->|request_repaint| ui
+    emu -->|store| disk
+    emu -->|save warning in Arc Mutex| ui
+```
+
+- The UI thread owns the window, the menus and the `InputState`. It polls keyboard and gamepad once per UI frame
+  and sends a `Command::SetButtons` only when the pressed set changed.
+- `EmulatorHandle::start` reads the ROM, parses the header, loads the battery save, builds `GameBoy<Vec<u8>,
+  Vec<u8>>` and spawns the emulation thread. The thread runs `GameBoy::run_frame` into an RGBA sink, copies the
+  finished frame into a shared `Arc<Mutex<Vec<u8>>>` and calls `egui::Context::request_repaint`. The UI copies
+  the frame into a NEAREST texture each UI frame.
+- Pacing is by the wall clock until the APU exists ([[ADR-0009 Wall-clock pacing until the APU exists]]).
+- Commands go UI to emulation through an `mpsc` channel; frames and the save warning go back through shared
+  mutexes (poisoned locks are recovered).
+
+## Features
+
+- Menus: File (Open ROM through rfd with a `gb`/`gbc` filter, Close ROM, Quit), Emulation (Pause/Resume), View
+  (scale 1 to 6, the window is resized to fit).
+- Drag-and-drop of a ROM file; ROM errors (unreadable file, `CartridgeError`) are shown in the window.
+- White picture when the LCD is off; a warning line at the bottom for battery-save problems, also after the ROM
+  was closed.
+- Keyboard: arrows, X = A, Z = B, Enter = Start, Backspace = Select. Gamepad: East = A, South = B (positional),
+  D-pad and left stick with a dead zone of 0.5 ([[gb-desktop input module]]).
+
+## Tests
+
+Two unit tests: battery store and load, and the emulation thread writing the `.sav` on stop
+([[Test suites]], [[Test results]]). The window itself was not tested automatically.
+
+## Known gaps
+
+- No audio (M6), no debugger (M9), no save states (M12), no window-state persistence.
+- Review findings rejected as out of scope: two ROMs sharing one `.sav` when they differ only in `.gb` versus
+  `.gbc`, two app instances on one ROM, FIFO or device paths, filename length limits, a ROM symlinked to its own
+  `.sav`, a gamepad press and release inside one UI frame, one stale frame when the LCD turns off mid-frame.
+- Manual check pending: the window, input and pacing have not been verified by the author on real hardware yet.

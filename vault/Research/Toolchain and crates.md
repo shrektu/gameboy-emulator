@@ -1,6 +1,6 @@
 ---
 tags: [research, toolchain, crates]
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 # Toolchain and crates
@@ -24,10 +24,10 @@ stack for hosts that do not exist yet; only `bitflags`, `serde` and `serde_json`
 
 | Crate or tool | Version | Used for |
 | --- | --- | --- |
-| eframe / egui | 0.38 | desktop window, picture, debugger |
+| eframe / egui | 0.38 (in use in `gb-desktop`) | desktop window, picture, debugger |
 | cpal | 0.18.2 | desktop audio |
-| gilrs | 0.11.2 | gamepads |
-| rfd | version not recorded | file dialogs (named in `docs/ARCHITECTURE.md`) |
+| gilrs | 0.11.2 (0.11 in use; needs libudev headers on Linux) | gamepads |
+| rfd | 0.18 | file dialogs (used by `gb-desktop`) |
 | wasm-bindgen | 0.2.130 | browser library |
 | wasm-pack | 0.15.1 | builds the wasm package |
 | embassy-rp | 0.10 | RP2350 and RP2040 HAL |

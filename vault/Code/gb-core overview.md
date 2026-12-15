@@ -67,7 +67,8 @@ module with only types and conversions; `ppu` imports it for `Pixel` and the sha
 - `gb-core` depends on no crate of this repository; every new external dependency needs a reason in the PR.
 - `cpu` imports nothing but its own `Bus` trait (plus `bitflags`). Peripherals do not import each other.
 - Public: `GameBoy` and the cartridge header types `CartridgeHeader` and `CartridgeError`; everything else is `pub(crate)`.
-- Hosts depend on `gb-core` and never on each other.
+- Hosts depend on `gb-core` and never on each other. The first host, `apps/gb-desktop` ([[gb-desktop overview]]),
+  depends on `gb-core` only.
 
 ## Public API after M3 (`lib.rs`)
 

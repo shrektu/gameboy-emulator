@@ -8,7 +8,43 @@ updated: 2026-12-15
 Part of [[Home]]. One entry per commit, newest first: what changed and why, linked to the notes it touched.
 Rule: every commit adds an entry here (see [[Development]]).
 
-## Unreleased (feature/licence-behaviour-note)
+## Unreleased (feature/m5-desktop)
+
+Milestone M5 ([[Roadmap]]): the desktop app. Implemented on 2026-12-15 and not merged: Sebastian will test the
+app on another PC first, so M5 stays "implemented, awaiting manual check" and the README does not tick it.
+
+- New crate `apps/gb-desktop` (workspace members are now `crates/*` and `apps/*`), depending on `gb-core` only,
+  with eframe 0.38, gilrs 0.11 and rfd 0.18 ([[gb-desktop overview]]). Modules: [[gb-desktop app module]]
+  (window, menus, drag-and-drop), [[gb-desktop emulator module]] (emulation thread, frames, pacing, save
+  timing), [[gb-desktop input module]] (keyboard and gamepad), [[gb-desktop battery module]] (`.sav` files).
+- UI: File (Open ROM through rfd, Close ROM, Quit), Emulation (Pause/Resume), View (scale 1 to 6, the window is
+  resized to fit), drag-and-drop, NEAREST texture, white picture when the LCD is off, ROM errors shown in the
+  window. Keyboard: arrows, X = A, Z = B, Enter = Start, Backspace = Select. Gamepad: positional (East = A,
+  South = B), D-pad and left stick with a dead zone of 0.5.
+- Battery saves: `.sav` next to the ROM (a ROM with extension `sav` in any case gets `.sav` appended); a
+  symlinked `.sav` is resolved once and stores go to its target; an unusable existing save (wrong size, read
+  error) is moved to `.bak` or `.bak.N`, only for regular files, otherwise saving is disabled for the session; a
+  save is written to a temporary file created with `create_new` (removed on failure) and renamed; saves happen
+  on stop, on pause and every 2 s when the RAM changed; problems show as a warning line, also after closing the
+  ROM.
+- Pacing: wall clock, deadline advanced by the T-cycles actually run at 4,194,304 Hz and reset when more than 4
+  frames behind ([[ADR-0009 Wall-clock pacing until the APU exists]], approved by Sebastian 2026-12-15); M6
+  switches to audio-buffer pacing.
+- Tests ([[Test suites]], [[Test results]]): two unit tests in `gb-desktop` (battery store and load, the thread
+  writing the `.sav` on stop). The window was not tested automatically.
+- CI installs `libudev-dev` before building (gilrs needs the headers); `README.md` marks `apps/gb-desktop` as
+  M5 and gives `cargo run --release -p gb-desktop -- path/to/rom.gb`; `docs/ARCHITECTURE.md` says the desktop
+  app is paced by the wall clock until the APU exists ([[Development]]).
+- Review: 4 Codex rounds with 17 accepted fixes. Rejected as out of scope: same-stem `.gb` and `.gbc` ROMs sharing
+  one save (convention), two app instances on one ROM, FIFO or device paths, filename length limits, a ROM
+  symlinked to its own `.sav`, a gamepad press and release within one UI frame, one stale frame when the LCD
+  turns off mid-frame. Gates: aislop 100/100, dupehound 0 percent.
+- Vault updated for M5: new notes [[gb-desktop overview]], [[gb-desktop app module]], [[gb-desktop emulator module]],
+  [[gb-desktop input module]], [[gb-desktop battery module]], [[ADR-0009 Wall-clock pacing until the APU exists]];
+  changed [[Roadmap]], [[Home]], [[gb-core overview]], [[Test suites]], [[Test results]], [[Development]],
+  [[Toolchain and crates]].
+
+## 2026-12-15 — licence note (PR #4, merge b581de9)
 
 Licence note, 2026-12-15 (decision by Sebastian): mooneye-gb (GPL-3.0) is recorded as a behaviour-only
 reference for M2. It was used only to cross-check the observed hardware behaviour of the timer, interrupt

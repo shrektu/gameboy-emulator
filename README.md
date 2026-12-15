@@ -11,7 +11,7 @@ Status: M3. The DMG PPU draws the screen: the core passes dmg-acid2 and the blar
 | Path | What | State |
 | --- | --- | --- |
 | `crates/gb-core` | emulation core (`no_std`, no allocator, no unsafe) | M3 |
-| `apps/gb-desktop` | desktop app and debugger (eframe/egui, cpal, gilrs) | planned |
+| `apps/gb-desktop` | desktop app and debugger (eframe/egui, cpal, gilrs) | M5 |
 | `apps/gb-web` | WebAssembly library and demo page (wasm-bindgen, TypeScript) | planned |
 | `firmware/gb-console` | board-independent handheld firmware (Embassy, embedded-hal) | planned |
 | `firmware/boards/*` | one thin binary per board | planned |
@@ -34,6 +34,10 @@ cargo test --workspace
 cargo build -p gb-core --target thumbv6m-none-eabi
 cargo build -p gb-core --target thumbv8m.main-none-eabihf
 cargo build -p gb-core --target wasm32-unknown-unknown
+```
+
+```sh
+cargo run --release -p gb-desktop -- path/to/rom.gb
 ```
 
 ## Roadmap
