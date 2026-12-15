@@ -1,6 +1,6 @@
 ---
 tags: [research, prior-art]
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 # Prior art
@@ -27,5 +27,6 @@ Numbers from these projects are in [[MCU performance]].
 The core is written in-house because it is the point of the project. Everything around it (windowing, audio,
 HAL, wasm glue, SD card, tests) comes from libraries ([[Toolchain and crates]]). Comparing behaviour with
 rustyboy or Peanut-GB is allowed when debugging, but no code is copied.
+mooneye-gb (GPL-3.0) was not used for M3; see [[Licence hygiene]].
 Open question: the licence of any code studied has to be respected if the project goes public (MIT OR
 Apache-2.0 proposed, see [[Goals]]).

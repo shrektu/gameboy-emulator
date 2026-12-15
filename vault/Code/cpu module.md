@@ -39,9 +39,12 @@ Each `read`, `write` and `idle` is one M-cycle; the implementer advances the clo
 ## Step logic (`Cpu::step`)
 
 1. `Locked`: one idle cycle, return.
-2. `Halted`: one idle cycle and return while `pending_interrupts() == 0`; otherwise set `Running` and continue.
+2. The opcode read comes next in every non-locked state, including `Halted` (changed in M3, see
+   [[ADR-0008 HALT exit without an extra fetch cycle]]).
 3. Fetch the opcode with `bus.read(pc)` (this is the cycle whose tick the interrupt sampling follows, changed in
-   M2). If IME is set and `pending_interrupts() != 0` after the read, call `dispatch_interrupt` and return; the
+   M2). If the state is `Halted`: when `pending_interrupts() == 0` the step ends there (the read is the halted
+   M-cycle, PC is not incremented); otherwise the state becomes `Running` and the step continues with no extra
+   fetch cycle. If IME is set and `pending_interrupts() != 0` after the read, call `dispatch_interrupt` and return; the
    fetched opcode is discarded and PC is unchanged.
 4. Otherwise, if `halt_bug` is set PC is not incremented this time and the flag clears; else PC increments.
 5. `instructions::execute(self, bus, opcode)`.

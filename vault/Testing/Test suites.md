@@ -55,21 +55,42 @@ Directories seen in the collection on 2026-12-14: `blargg`, `mooneye-test-suite`
 
 ## mooneye (acceptance)
 
-- `tests/mooneye.rs` runs ROMs from `mooneye-test-suite/acceptance/` in three tests and collects failures into
+- `tests/mooneye.rs` runs ROMs from `mooneye-test-suite/acceptance/` in four tests and collects failures into
   one assertion naming the failed ROMs:
   - `timer`: the 13 ROMs `timer/div_write`, `rapid_toggle`, `tim00`, `tim00_div_trigger`, `tim01`,
     `tim01_div_trigger`, `tim10`, `tim10_div_trigger`, `tim11`, `tim11_div_trigger`, `tima_reload`,
     `tima_write_reloading`, `tma_write_reloading`.
-  - `interrupts_and_instruction_timing`: 30 ROMs (`ei_sequence`, `ei_timing`, `halt_ime0_ei`,
+  - `interrupts_and_instruction_timing`: 32 ROMs (30 until M2; M3 added `di_timing-GS` and `halt_ime1_timing2-GS`) (`ei_sequence`, `ei_timing`, `halt_ime0_ei`,
     `halt_ime0_nointr_timing`, `halt_ime1_timing`, `if_ie_registers`, `intr_timing`, `rapid_di_ei`,
     `reti_intr_timing`, `reti_timing`, `div_timing`, `pop_timing`, `push_timing`, `ret_timing`,
     `ret_cc_timing`, `rst_timing`, `add_sp_e_timing`, `ld_hl_sp_e_timing`, `call_timing`, `call_timing2`,
     `call_cc_timing`, `call_cc_timing2`, `jp_timing`, `jp_cc_timing`, `boot_regs-dmgABC`, `instr/daa`,
-    `bits/mem_oam`, `bits/reg_f`, `bits/unused_hwio-GS`, `interrupts/ie_push`).
+    `bits/mem_oam`, `bits/reg_f`, `bits/unused_hwio-GS`, `di_timing-GS`, `halt_ime1_timing2-GS`,
+    `interrupts/ie_push`).
+  - `ppu` (new in M3): 9 ROMs `ppu/hblank_ly_scx_timing-GS`, `ppu/intr_1_2_timing-GS`, `ppu/intr_2_0_timing`,
+    `ppu/intr_2_mode0_timing`, `ppu/intr_2_mode3_timing`, `ppu/intr_2_oam_ok_timing`, `ppu/stat_irq_blocking`,
+    `ppu/stat_lyc_onoff`, `ppu/vblank_stat_intr-GS`. Not included because they still fail and are not required:
+    `ppu/intr_2_mode0_timing_sprites`, `ppu/lcdon_timing-GS`, `ppu/lcdon_write_timing-GS`.
   - `oam_dma`: `oam_dma/basic`, `oam_dma/reg_read`, `oam_dma_restart`, `oam_dma_start`, `oam_dma_timing`.
 - Judged by the serial port, not by a register signature: the ROM passes when the last six serial bytes are
   3, 5, 8, 13, 21, 34 and fails when they are 0x42 six times. The limit is 120 s of emulated time per ROM.
-  (`docs/ARCHITECTURE.md` still describes mooneye as a register signature at `LD B,B`; the code reads serial.)
+  (`docs/ARCHITECTURE.md` now states the same: the Fibonacci signature sent over the serial port.)
+
+## Screenshot tests (M3)
+
+`tests/screenshots.rs` runs `GameBoy::run_frame` into a `FrameSink` (in `tests/common/mod.rs`, collects the 160 x
+144 frame as DMG shade indices) and compares the frame with a reference PNG (`png` 0.18.1 dev-dependency; the
+reference's grey values are mapped to the nearest shade index). A test passes as soon as any frame within 20
+emulated seconds equals the reference and otherwise fails naming the differing pixel count:
+
+- `dmg_acid2`: `dmg-acid2/dmg-acid2.gb` against `dmg-acid2-dmg.png`; matches at frame 8.
+- `blargg_halt_bug`: `blargg/halt_bug.gb` against `halt_bug-dmg-cgb.png`; matches at frame 104.
+- `blargg_mem_timing_2`: `blargg/mem_timing-2/mem_timing.gb` against `mem_timing-dmg-cgb.png`; matches at
+  frame 164.
+- `skip_frame_keeps_state`: 60 `skip_frame` calls on dmg-acid2 followed by one `run_frame` still equals the
+  reference.
+
+The comparison was checked to be strict: mismatched ROM and reference pairs differ by thousands of pixels.
 
 ## Joypad tests
 
@@ -89,19 +110,20 @@ time:
 `tests/common/mod.rs`: `load_rom(relative)` (reads from `test-roms/game-boy-test-roms/` and names the fetch
 script when a file is missing), `game_boy(rom)` (parses the header, allocates the RAM, builds `GameBoy`),
 `run_serial(gb, max_t_cycles, done)` (steps until `done` accepts the collected bytes or time runs out) and
-`T_CYCLES_PER_SECOND`.
+`T_CYCLES_PER_SECOND`; since M3 also `FrameSink` (a `VideoSink` that stores shade indices) and
+`load_reference_png(relative)`.
 
 ## Planned suites ([[Roadmap]])
 
 | Milestone | Suite | Judged by |
 | --- | --- | --- |
-| M3 | mooneye `di_timing-GS`, `halt_ime1_timing2-GS` (need exact VBlank timing) | mooneye serial signature |
 | M7 | mooneye `oam_dma/sources-GS` (needs MBC5) | mooneye serial signature |
-| M3 | `dmg-acid2` | frame compared with the reference image |
 | M6 | blargg `dmg_sound` | serial text |
-| M11 | `cgb-acid2` | frame compared with the reference image |
+| M11 | `cgb-acid2` | frame compared with the reference image (the M3 screenshot harness can be reused) |
 
-Open question: how the harness will compare images (pixel exact vs tolerance) is not designed.
+The image comparison is exact on DMG shade indices. The three failing ppu ROMs (`intr_2_mode0_timing_sprites`,
+`lcdon_timing-GS`, `lcdon_write_timing-GS`) have no milestone; they are not required. Open question: how CGB
+colours will be compared at M11.
 
 ## How to run
 
@@ -111,6 +133,7 @@ cargo test --workspace
 cargo test -p gb-core --test blargg
 cargo test -p gb-core --test mooneye
 cargo test -p gb-core --test joypad
+cargo test -p gb-core --test screenshots
 cargo test -p gb-core sm83_single_step_tests
 ```
 

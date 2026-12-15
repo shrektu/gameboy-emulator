@@ -11,11 +11,11 @@ Part of [[Home]]. Reference for the 16-bit address space as the core models it. 
 | Range | Region | Handled by in the core | Notes |
 | --- | --- | --- | --- |
 | 0x0000-0x7FFF | Cartridge ROM | `Cartridge` ([[cartridge module]]) | Reads return ROM; writes go to the mapper registers ([[MBC1]]) |
-| 0x8000-0x9FFF | VRAM, 8 KiB | `Ppu::read_vram`, `write_vram` | Always accessible after M1 ([[PPU timing]]) |
+| 0x8000-0x9FFF | VRAM, 8 KiB | `Ppu::read_vram`, `write_vram` | Blocked (reads 0xFF, writes ignored) in PPU mode 3; accessible otherwise ([[PPU timing]]) |
 | 0xA000-0xBFFF | Cartridge RAM | `Cartridge` | Open bus (0xFF) when absent or disabled |
 | 0xC000-0xDFFF | WRAM, 8 KiB | array in `SystemBus` | |
 | 0xE000-0xFDFF | Echo RAM | same array as WRAM, offset from 0xE000 | Mirror of WRAM |
-| 0xFE00-0xFE9F | OAM, 160 bytes | `Ppu::read_oam`, `write_oam` | Reads 0xFF and writes ignored while an OAM DMA transfer is active ([[OAM DMA]]); otherwise always accessible |
+| 0xFE00-0xFE9F | OAM, 160 bytes | `Ppu::read_oam`, `write_oam` | Reads 0xFF and writes ignored while an OAM DMA transfer is active ([[OAM DMA]]); otherwise blocked by the PPU in modes 2 and 3 ([[PPU timing]]) |
 | 0xFEA0-0xFEFF | Unusable | reads 0x00, writes ignored | Constant `UNUSABLE_OAM_VALUE`; hardware behaviour here is model dependent, see open questions |
 | 0xFF00 | P1 (joypad) | `Joypad` ([[joypad module]]) | [[Joypad]] |
 | 0xFF01 | SB | `Serial` | [[Serial port]] |
@@ -41,7 +41,6 @@ Part of [[Home]]. Reference for the 16-bit address space as the core models it. 
 
 - Sound registers and wave RAM at 0xFF10-0xFF3F (M6).
 - Bus conflicts during OAM DMA: only OAM is blocked ([[OAM DMA]]).
-- VRAM and OAM lockout by the PPU during modes 2 and 3 (M3).
 - CGB registers and banked VRAM and WRAM (M11).
 - Boot ROM mapping: not planned ([[ADR-0007 Post-boot state instead of a boot ROM]]).
 

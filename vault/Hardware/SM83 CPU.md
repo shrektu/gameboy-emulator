@@ -83,8 +83,10 @@ second sample is empty. Design sources: mooneye-gb `core/src/cpu.rs` and `accept
   the HALT bug is armed (`halt_bug`) and IME turns on at the end of the HALT step, so the next step is a
   dispatch. Dispatch clears the bug and pushes PC minus 1, which is the address of the `HALT`, so `HALT` runs
   again after `RETI`.
-- **Halted CPU.** While `Halted`, a step is one idle cycle until `pending_interrupts() != 0`; then the state
-  becomes `Running` and the normal fetch-and-sample path runs.
+- **Halted CPU.** While `Halted`, each step is one opcode read at PC whose result is discarded (PC does not
+  move); when `pending_interrupts() != 0` after that read the state becomes `Running` and the same step goes on
+  with the dispatch check or the instruction, so leaving HALT costs no extra fetch cycle (M3,
+  [[ADR-0008 HALT exit without an extra fetch cycle]]).
 
 ## EI, DI, RETI
 
@@ -101,11 +103,13 @@ second sample is empty. Design sources: mooneye-gb `core/src/cpu.rs` and `accept
 - `HALT` (0x76): if IME is off and an interrupt is already pending, the CPU does not halt and the **HALT
   bug** applies: the next opcode fetch does not increment PC (flag `halt_bug`), so that byte is read twice.
   Otherwise the CPU enters `Halted`.
-- While `Halted`, each step is one idle cycle until `pending_interrupts() != 0`; then the CPU runs again, and
-  if IME is set the interrupt is dispatched at once.
+- While `Halted`, each step is one M-cycle (an opcode read whose result is discarded) until
+  `pending_interrupts() != 0`; then the CPU runs again in the same step, and if IME is set the interrupt is
+  dispatched at once. With IME off, execution continues at the instruction after `HALT`.
 - The SingleStepTests vector for 0x76 is skipped because it models HALT with two extra internal cycles that do
-  not match hardware (see [[Test suites]]). The HALT paths are therefore checked only indirectly by the blargg
-  `cpu_instrs` ROMs; which ROM exercises the HALT bug is not recorded.
+  not match hardware (see [[Test suites]]). The HALT paths are checked by the mooneye ROMs `halt_ime0_ei`,
+  `halt_ime0_nointr_timing`, `halt_ime1_timing`, `halt_ime1_timing2-GS` and the `ppu/intr_*` ROMs, and by the
+  blargg `halt_bug` screenshot test ([[Test results]]).
 
 ## STOP
 

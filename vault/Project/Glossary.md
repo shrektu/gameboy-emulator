@@ -27,8 +27,8 @@ code.
 - **APU**: audio processing unit; planned for M6, not present in the code.
 - **LCDC**: LCD control register at 0xFF40; bit 7 turns the LCD on.
 - **LY**: the current scanline register at 0xFF44; counts 0 to 153.
-- **LYC**: the LY compare register at 0xFF45; the comparison is not implemented after M2.
-- **STAT**: LCD status register at 0xFF41; its mode bits and interrupt sources are not implemented after M2.
+- **LYC**: the LY compare register at 0xFF45; the comparison is implemented since M3 ([[PPU timing]]).
+- **STAT**: LCD status register at 0xFF41; its mode bits and interrupt sources are implemented since M3 ([[PPU timing]]).
 - **OAM**: object attribute memory, 160 bytes at 0xFE00 to 0xFE9F, holds sprite data.
 - **OAM DMA**: the transfer started by a write to 0xFF46 that copies 160 bytes into OAM, one per M-cycle, and blocks OAM access meanwhile ([[OAM DMA]], [[dma module]]).
 - **P1**: the joypad register at 0xFF00 ([[Joypad]]).
@@ -56,7 +56,11 @@ code.
 - **SB / SC**: serial data and serial control registers at 0xFF01 and 0xFF02 ([[Serial port]]).
 - **Post-boot state**: register and I/O values after the boot ROM finished; the core starts in this state
   ([[ADR-0007 Post-boot state instead of a boot ROM]]).
-- **Scanline sink**: the planned `VideoSink` that receives each finished line ([[ADR-0005 No framebuffer in the core]]).
+- **Scanline sink**: the `VideoSink` (public in the `video` module since M3) that receives each finished line ([[ADR-0005 No framebuffer in the core]]).
+- **Dot**: one PPU clock tick, equal to one T-cycle on DMG ([[PPU timing]]).
+- **Mode 0 to 3**: HBlank, VBlank, OAM scan and drawing; the values in STAT bits 1-0.
+- **STAT line**: the OR of the enabled STAT sources; the interrupt fires only on its rising edge ([[PPU timing]]).
+- **Window line counter**: the window's internal row counter, advanced on each line where the window is visible ([[PPU rendering]]).
 - **Frame** (derived): 154 lines x 456 T-cycles = 70,224 T-cycles.
 - **SingleStepTests**: JSON vectors per opcode with a per-M-cycle bus trace ([[Test suites]]).
 - **blargg**, **mooneye**, **acid2**: families of test ROMs ([[Test suites]]).

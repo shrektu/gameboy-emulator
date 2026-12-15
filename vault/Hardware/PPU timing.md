@@ -5,41 +5,97 @@ updated: 2026-12-15
 
 # PPU timing
 
-Part of [[Home]]. Reference for the video timing the core models after M1 and what is missing. Code:
-[[ppu module]] (`ppu.rs`). Design: [[ADR-0003 M-cycle CPU and scanline PPU]],
-[[ADR-0005 No framebuffer in the core]].
+Part of [[Home]]. Reference for the video timing the core models (milestone M3) and what is missing. Code:
+[[ppu module]] (`ppu/mod.rs`). Drawing rules are in [[PPU rendering]]. Design: [[ADR-0003 M-cycle CPU and scanline PPU]],
+[[ADR-0005 No framebuffer in the core]]. Specification sources: Pan Docs and the comments of the MIT-licensed
+mooneye-test-suite sources; mooneye-gb was not used ([[Licence hygiene]]). Each calibration below is backed by a
+test ([[Test results]]).
 
-## What M1 models
+## Frame and line structure
 
-- 456 T-cycles per line (`CYCLES_PER_LINE`), 154 lines (`TOTAL_LINES`), VBlank starting at line 144
-  (`VBLANK_LINE`).
-- `Ppu::tick(t_cycles)` adds to an internal line clock. When it reaches 456 it subtracts 456 and increments
-  LY modulo 154. When LY becomes 144, `tick` returns true and the bus raises the VBLANK interrupt
-  ([[Interrupts]]).
-- Frame length (derived): 154 x 456 = 70,224 T-cycles, about 59.7 frames per second at 4,194,304 Hz.
-- When LCDC bit 7 is clear (LCD off), LY and the line clock are held at 0 and nothing is raised.
-- Registers at 0xFF40-0xFF45 and 0xFF47-0xFF4B are plain storage, LY is read-only (writes ignored), STAT reads with bit 7 set. Register 0xFF46 belongs to the DMA unit ([[OAM DMA]]), not to the PPU.
-- VRAM (8 KiB) and OAM (160 bytes) exist. VRAM is always accessible; OAM is blocked only while an OAM DMA transfer runs, and the DMA unit writes into it through the PPU's `write_oam`.
-- Post-boot: LCDC = 0x91, BGP = 0xFC, others 0, LY = 0.
+One dot per T-cycle; the bus ticks the PPU 4 dots per M-cycle. A line is 456 dots (`CYCLES_PER_LINE`), a frame
+154 lines (`TOTAL_LINES`), so 70,224 dots (about 59.7 frames per second, derived).
+
+| Part of a line (lines 0-143) | Dots | Mode (STAT bits 1-0) |
+| --- | --- | --- |
+| OAM scan | 0-79 (`OAM_SCAN_DOTS` 80) | 2 |
+| Drawing | from dot 80, length `mode3_len` | 3 |
+| Rest of the line | until dot 455 | 0 (HBlank) |
+
+Lines 144-153 are mode 1 (VBlank). Entering line 144 raises the VBLANK event and marks the frame finished.
+
+## OAM scan
+
+At dot 80 the scan selects the first 10 OAM entries, in OAM order, whose vertical range covers the line (object
+height 8 or 16 from LCDC bit 2). The selection is made once per line; objects beyond the tenth are not drawn.
+
+## Mode 3 length
+
+`mode3_len` is computed at dot 80 as 172 plus:
+
+- `SCX mod 8`;
+- 6 when the window is visible on the line (LCDC bit 0 and bit 5 set, WY reached, WX at most 166);
+- per selected object (only when LCDC bit 1 is set): 6, plus `5 - min(5, (X + SCX) mod 8)` for the leftmost object
+  in each background tile; objects are evaluated in X order, an object with X = 0 always costs 11, an object
+  with X of 168 or more costs nothing.
+
+When LCDC bit 0 is clear the window penalty does not apply. The mode-0 interrupt and the mode bits change at
+`80 + mode3_len`, which is also when the line is drawn ([[PPU rendering]]).
+
+## STAT line and interrupt
+
+- The STAT line is the OR of the enabled sources: mode 0 (bit 3), mode 1 (bit 4), mode 2 (bit 5) and LY == LYC
+  (bit 6). The STAT interrupt is requested only on a rising edge of that line, so a source that becomes true
+  while the line is already high is blocked (`ppu/stat_irq_blocking`).
+- The mode-2 source also counts at the start of line 144 (dot 0), even though the mode there is 1.
+- The LYC flag (STAT bit 2) is `LY == LYC`, re-evaluated after every dot and on LYC writes; writes to STAT and
+  LYC can raise the interrupt immediately through the same edge rule.
+- STAT bit 7 reads as 1; bits 3-6 are writable; bits 0-2 are read-only.
+
+## LY quirks
+
+- Line 153: LY reads 0 from dot 4 of the line (`LINE_153_LY_RESET_DOT`), and the LYC comparison uses that value.
+- On lines 0-152 the CPU-visible LY reads the next line from dot 452 (`LY_EARLY_INCREMENT_DOT`, 456 - 4). Evidence:
+  `hblank_ly_scx_timing-GS` measures LY incrementing 51, 50 or 49 M-cycles after the mode-0 interrupt for
+  SCX mod 8 equal to 0, 1-4 or 5-7.
+
+## LCD off and on
+
+- Writing LCDC bit 7 to 0: LY becomes 0, the dot counter 0, the mode 0; the window state, the frame flag and
+  any pending line are cleared. While the LCD is off the STAT line and the LYC flag are frozen (evidence:
+  `ppu/stat_lyc_onoff`, round 2), `tick` does nothing and LY reads 0.
+- Writing bit 7 to 1: the PPU starts at line 0, dot 0 in mode 2, and the STAT line is re-evaluated. On this first
+  line the reported mode is 0 during the OAM-scan period (dots 0-79) and the internal timing otherwise follows
+  the normal line.
+
+## CPU access blocking
+
+| Reported mode | OAM | VRAM |
+| --- | --- | --- |
+| 0, 1 | accessible | accessible |
+| 2 | blocked | accessible |
+| 3 | blocked | blocked |
+| LCD off | accessible | accessible |
+
+Blocked reads return 0xFF and blocked writes are ignored. OAM DMA is never blocked by the PPU, its OAM writes
+bypass the check and its VRAM reads are raw ([[OAM DMA]]); a Codex finding was DMA from VRAM during mode 3. While
+a DMA transfer runs the CPU's OAM access is additionally blocked by the DMA unit.
 
 ## What is still missing
 
-- Correct VBlank timing: the line counter requests VBLANK too early relative to hardware (`di_timing-GS` and `halt_ime1_timing2-GS` depend on it; M3, see [[Roadmap]]).
-- Mode state machine and STAT mode bits (modes 0 to 3) and STAT interrupt sources.
-- LYC compare (LY == LYC flag and interrupt).
-- Scanline rendering: background, window, sprites, palettes; `dmg-acid2` is the M3 criterion ([[Roadmap]]).
-- VRAM and OAM lockout while the PPU reads them (the DMA block is the only restriction today).
-- Exact LCD-on and LCD-off behaviour (first line after enabling, STAT quirks).
+- OAM DMA overlapping mode 2 uses an end-of-scan OAM snapshot, not the live OAM.
+- The DMG STAT-write spurious interrupt quirk.
+- Mid-line register writes (SCX, BGP and others take effect only in the next line drawn; by design, the whole
+  line is drawn at once).
+- WX = 0 with fine scroll shortening mode 3 by one dot; object penalties are computed on the window tile grid;
+  the WX = 166 full-width window glitch.
+- Not passing and not required: `ppu/intr_2_mode0_timing_sprites`, `ppu/lcdon_timing-GS`,
+  `ppu/lcdon_write_timing-GS`.
 - CGB features: banked VRAM, palettes, HDMA (M11).
-
-## Plan from `docs/ARCHITECTURE.md`
-
-Mode timing, LY and STAT interrupts exact to the dot; a whole scanline drawn at once when mode 3 ends and
-handed to a `VideoSink`; a pixel-FIFO renderer can later replace it inside `ppu`. The rendering cost goal is
-set by the handheld ([[MCU performance]]).
+- A pixel-FIFO renderer is not planned ([[Goals]]).
 
 ## Open questions
 
-- The mode 3 length: the plan says "when mode 3 ends"; whether mode 3 is a fixed length or varies with sprites
-  and scroll is undecided.
-- The post-boot value of LY and the line clock phase are not verified against hardware.
+- The exact post-boot LY and dot phase is not verified by a boot ROM comparison (`boot_div-*` and `boot_hwio-*` are
+  not targeted).
+- Whether the mode-3 length model needs the sprite-timing ROM `intr_2_mode0_timing_sprites` for a real game.

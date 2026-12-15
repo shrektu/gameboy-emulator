@@ -1,18 +1,24 @@
-use std::fs;
+use std::fs::{self, File};
+use std::io::BufReader;
 use std::path::PathBuf;
 
+use gb_core::video::{DMG_SHADES, Pixel, SCREEN_HEIGHT, SCREEN_WIDTH, VideoSink};
 use gb_core::{CartridgeHeader, GameBoy};
 
 pub const T_CYCLES_PER_SECOND: u64 = 4_194_304;
+const REFERENCE_GRAY_LEVELS: [u8; 4] = [255, 170, 85, 0];
 
-pub fn load_rom(relative: &str) -> Vec<u8> {
-    let rom_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+fn test_rom_path(relative: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("..")
         .join("test-roms")
         .join("game-boy-test-roms")
-        .join(relative);
+        .join(relative)
+}
 
+pub fn load_rom(relative: &str) -> Vec<u8> {
+    let rom_path = test_rom_path(relative);
     fs::read(&rom_path).unwrap_or_else(|err| {
         panic!(
             "failed to read {}: {err}; run scripts/fetch-test-roms.sh",
@@ -27,6 +33,7 @@ pub fn game_boy(rom: Vec<u8>) -> GameBoy<Vec<u8>, Vec<u8>> {
     GameBoy::new(rom, ram).expect("construct GameBoy")
 }
 
+#[allow(dead_code)]
 pub fn run_serial(
     gb: &mut GameBoy<Vec<u8>, Vec<u8>>,
     max_t_cycles: u64,
@@ -46,4 +53,66 @@ pub fn run_serial(
     }
 
     output
+}
+
+#[allow(dead_code)]
+pub struct FrameSink {
+    pub pixels: Vec<u8>,
+}
+
+impl FrameSink {
+    #[allow(dead_code)]
+    pub fn new() -> Self {
+        Self {
+            pixels: vec![0; SCREEN_WIDTH * SCREEN_HEIGHT],
+        }
+    }
+}
+
+impl VideoSink for FrameSink {
+    fn line(&mut self, y: u8, pixels: &[Pixel; SCREEN_WIDTH]) {
+        let (rows, _) = self.pixels.as_chunks_mut::<SCREEN_WIDTH>();
+        let Some(row) = rows.get_mut(usize::from(y)) else {
+            return;
+        };
+        for (shade_index, &pixel) in row.iter_mut().zip(pixels) {
+            *shade_index = (0u8..)
+                .zip(DMG_SHADES)
+                .find(|&(_, shade)| shade == pixel)
+                .map(|(index, _)| index)
+                .unwrap_or_else(|| panic!("unknown DMG pixel value: {pixel:#06x}"));
+        }
+    }
+}
+
+#[allow(dead_code)]
+pub fn load_reference_png(relative: &str) -> Vec<u8> {
+    let png_path = test_rom_path(relative);
+    let file = File::open(&png_path).unwrap_or_else(|err| {
+        panic!("failed to open {}: {err}", png_path.display());
+    });
+    let mut decoder = png::Decoder::new(BufReader::new(file));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().expect("read png info");
+    let mut buf = vec![0; reader.output_buffer_size().expect("png buffer size")];
+    let info = reader.next_frame(&mut buf).expect("decode png frame");
+    let channels = match info.color_type {
+        png::ColorType::Grayscale => 1,
+        png::ColorType::GrayscaleAlpha => 2,
+        png::ColorType::Rgb => 3,
+        png::ColorType::Rgba => 4,
+        other => panic!("unsupported png color type: {other:?}"),
+    };
+    buf[..info.buffer_size()]
+        .chunks_exact(channels)
+        .map(|px| nearest_shade_index(px[0]))
+        .collect()
+}
+
+fn nearest_shade_index(gray: u8) -> u8 {
+    (0u8..)
+        .zip(REFERENCE_GRAY_LEVELS)
+        .min_by_key(|&(_, level)| gray.abs_diff(level))
+        .map(|(index, _)| index)
+        .unwrap_or(0)
 }

@@ -5,7 +5,7 @@ updated: 2026-12-15
 
 # bus module
 
-Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/bus.rs` (193 lines). Hardware:
+Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/bus.rs` (218 lines). Hardware:
 [[Memory map]].
 
 ## Responsibility
@@ -39,13 +39,20 @@ a line fell), and the private `read_dma_source` and `tick_m_cycle`.
 - `ROM_END`, `RAM_START` and `RAM_END` are imported from `cartridge` (single definition); the other region
   constants are local to `bus.rs`.
 - `tick_m_cycle` first asks `dma.next_transfer()`; when a byte is due it reads the source with `read_dma_source`
-  and writes it into OAM through `ppu.write_oam`. Then it adds 4 to `t_cycles` (wrapping) and calls
-  `timer.tick()` (TIMER interrupt in the reload cycle), `serial.tick(4)` (SERIAL on transfer end) and
-  `ppu.tick(4)` (VBLANK when LY becomes 144), requesting the interrupts on the controller. The order is DMA,
-  timer, serial, PPU.
+  and writes it into OAM through `ppu.write_oam_dma` (never blocked by the PPU). Then it adds 4 to `t_cycles`
+  (wrapping) and calls `timer.tick()` (TIMER interrupt in the reload cycle), `serial.tick(4)` (SERIAL on
+  transfer end) and `ppu.tick(4)`, which returns `PpuEvents`: `vblank` becomes a VBLANK request and `stat` a
+  STAT request on the controller. The order is DMA, timer, serial, PPU.
+- A write in the PPU register range (0xFF40-0xFF4B, except 0xFF46) calls `ppu.write_register`, which returns
+  true when the write itself raised a STAT interrupt (STAT, LYC and LCDC writes); the bus requests STAT then.
+- `read_dma_source` reads VRAM through `ppu.read_vram_dma`, i.e. raw, without mode blocking (a Codex review
+  finding: DMA from VRAM in mode 3).
+- Host plumbing for the machine: `set_ppu_render_enabled`, `is_lcd_on`, `take_frame_finished` and
+  `take_ready_line` forward to the PPU ([[machine module]]).
 - `read_dma_source` maps source addresses: cartridge for ROM and cartridge RAM, VRAM, WRAM, and everything from
   0xE000 upward as the WRAM mirror ([[OAM DMA]]).
-- OAM reads return 0xFF and OAM writes are ignored while `dma.is_active()`. Only OAM is blocked.
+- CPU reads and writes of OAM are first checked against `dma.is_active()` (0xFF and ignored) and then against the
+  PPU mode (`ppu.read_oam`, `write_oam`; `read_vram` and `write_vram` for VRAM) ([[PPU timing]]).
 - Register 0xFF46 is matched before the PPU range and goes to `Dma`; 0xFF00 goes to `Joypad`. Writes to P1
   request the JOYPAD interrupt when a line falls.
 - `read`, `write` and `idle` each call `tick_m_cycle` first, then do the access (`idle` does nothing more).
@@ -60,6 +67,6 @@ No unit tests of its own; exercised through the blargg, mooneye and joypad tests
 ## Known gaps
 
 - No sound or CGB registers; those addresses are open bus.
-- No PPU-driven VRAM and OAM access restriction (M3); the only OAM block is the DMA one.
+- Mid-line register writes and the other PPU gaps are listed in [[ppu module]].
 - Each access happens after its cycle's tick. The passing blargg `mem_timing` and mooneye timer, interrupt and
   OAM DMA ROMs are the evidence that this order is right for the covered cases.
