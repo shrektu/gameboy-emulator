@@ -10,8 +10,8 @@ made, what the tests say, and what is still missing. Every commit updates the [[
 touches (see [[Development]]). Code carries no comments, so the explanations live here and in `docs/`.
 
 Current state (2026-12-15): M0 to M3 done (M1, M2 and M3 merged as PR #1, PR #2 and PR #3); M4 (speed
-measurement) is deferred until dev boards exist; M5 (desktop app) is implemented on `feature/m5-desktop` and
-awaiting a manual check. See [[Roadmap]].
+measurement) is deferred until dev boards exist; M5 (desktop app) is done on `feature/m5-desktop` (manual check passed, merge
+pending); next is M6 (APU). See [[Roadmap]].
 
 ## Project
 

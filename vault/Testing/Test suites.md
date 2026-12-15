@@ -103,8 +103,8 @@ Two unit tests live inside the `gb-desktop` crate and run with `cargo test --wor
   stores 0x42 and 0xBE at 0xA000 and 0xA001; the thread is started without a UI context, stopped after the
   first frame, and the `.sav` must be 8 KiB with those bytes ([[gb-desktop emulator module]]).
 
-Not covered automatically: the window, menus, drag-and-drop, keyboard and gamepad input, and pacing. Those await
-the manual check on Sebastian's other PC ([[Roadmap]]).
+Not covered automatically: the window, menus, drag-and-drop, keyboard and gamepad input, and pacing. Only a manual
+check exists: on 2026-12-15 Sebastian ran the app on dmg-acid2 and the picture was correct ([[Test results]]).
 
 ## Joypad tests
 

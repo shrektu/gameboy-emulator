@@ -10,8 +10,10 @@ Rule: every commit adds an entry here (see [[Development]]).
 
 ## Unreleased (feature/m5-desktop)
 
-Milestone M5 ([[Roadmap]]): the desktop app. Implemented on 2026-12-15 and not merged: Sebastian will test the
-app on another PC first, so M5 stays "implemented, awaiting manual check" and the README does not tick it.
+Milestone M5 ([[Roadmap]]): the desktop app. Implemented on 2026-12-15 and not merged yet. Sebastian ran the
+app (`cargo run -p gb-desktop -- .../dmg-acid2.gb`) on 2026-12-15 and the window showed the correct dmg-acid2
+picture (the "Hello World!" face): manual check passed. The README now ticks M5 and its status line says M5.
+The entry stays Unreleased until the branch is merged.
 
 - New crate `apps/gb-desktop` (workspace members are now `crates/*` and `apps/*`), depending on `gb-core` only,
   with eframe 0.38, gilrs 0.11 and rfd 0.18 ([[gb-desktop overview]]). Modules: [[gb-desktop app module]]

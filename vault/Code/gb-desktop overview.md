@@ -6,8 +6,8 @@ updated: 2026-12-15
 # gb-desktop overview
 
 Part of [[Home]]. Crate: `apps/gb-desktop` (package `gb-desktop`, workspace member through `members =
-["crates/*", "apps/*"]`). State: M5, implemented on `feature/m5-desktop` and awaiting a manual check on Sebastian's
-other PC; not merged and not ticked in the README ([[Roadmap]]). Design: [[ADR-0004 Browser host without egui]]
+["crates/*", "apps/*"]`). State: M5, implemented on `feature/m5-desktop`; manual check passed on 2026-12-15 (dmg-acid2 picture correct);
+the README ticks M5; not merged yet ([[Roadmap]]). Design: [[ADR-0004 Browser host without egui]]
 covers the browser; the desktop stack is in `docs/ARCHITECTURE.md`.
 
 ## Dependencies and rules
@@ -81,4 +81,5 @@ Two unit tests: battery store and load, and the emulation thread writing the `.s
 - Review findings rejected as out of scope: two ROMs sharing one `.sav` when they differ only in `.gb` versus
   `.gbc`, two app instances on one ROM, FIFO or device paths, filename length limits, a ROM symlinked to its own
   `.sav`, a gamepad press and release inside one UI frame, one stale frame when the LCD turns off mid-frame.
-- Manual check pending: the window, input and pacing have not been verified by the author on real hardware yet.
+- Manual check: on 2026-12-15 the window showed the correct dmg-acid2 picture. Input devices, pause, scaling and
+  battery saves in the running app were not reported as checked.

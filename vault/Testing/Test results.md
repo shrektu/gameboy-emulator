@@ -52,8 +52,9 @@ strict: mismatched pairs differ by thousands of pixels.
 
 Two unit tests (battery store and load including the wrong-size `.bak` case and the `.sav`/`.SAV` ROM names; the
 emulation thread writing the `.sav` of a generated MBC1 + RAM + battery ROM on stop) pass, as reported by the
-coordinator on `feature/m5-desktop` (2026-12-15). The window was not tested automatically; a manual check on
-Sebastian's other PC is pending. Gates: aislop 100/100, dupehound 0 percent. The core suites are unchanged.
+coordinator on `feature/m5-desktop` (2026-12-15). The window is not tested automatically. Manual check passed
+on 2026-12-15: Sebastian ran `cargo run -p gb-desktop -- .../dmg-acid2.gb` and the window showed the correct
+dmg-acid2 picture (the "Hello World!" face). Gates: aislop 100/100, dupehound 0 percent. The core suites are unchanged.
 
 ## Speed measurement
 
@@ -84,4 +85,4 @@ works as a whole, see [[Development]]).
   profile uses `opt-level = 1` because the ROM tests are too slow unoptimised).
 - 2026-12-15: M2 suites added (blargg `instr_timing`, `mem_timing`, mooneye timer, interrupt and OAM DMA ROMs, joypad tests); all pass; suite runtime about 4 s.
 - 2026-12-15: M3 suites added (mooneye `ppu` suite, `di_timing-GS`, `halt_ime1_timing2-GS`, screenshot tests); all required ones pass.
-- 2026-12-15: M5 added two `gb-desktop` unit tests; manual check of the app pending.
+- 2026-12-15: M5 added two `gb-desktop` unit tests; manual check of the app passed (dmg-acid2 picture correct).

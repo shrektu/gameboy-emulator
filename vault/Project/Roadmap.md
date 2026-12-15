@@ -5,7 +5,7 @@ updated: 2026-12-15
 
 # Roadmap
 
-Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2026-12-15 (M0 to M3 merged, M4 deferred, M5 implemented and awaiting a manual check).
+Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2026-12-15 (M0 to M3 merged, M4 deferred, M5 done pending merge, next M6).
 
 ## Milestones
 
@@ -16,7 +16,7 @@ Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2
 | M2 | Exact timer and interrupt timing, OAM DMA, joypad | Passes blargg `instr_timing`, `mem_timing` and the mooneye timer, interrupt and OAM DMA tests | Done: merged into `master` as PR #2 (merge `17d3d68`, 2026-12-15) |
 | M3 | DMG PPU (also exact VBlank timing) | Passes `dmg-acid2`; mooneye `di_timing-GS` and `halt_ime1_timing2-GS` moved here from M2 | Done: merged into `master` as PR #3 (merge `c1dd823`, 2026-12-15). Passes dmg-acid2 (frame 8), blargg halt_bug and mem_timing-2 screenshots, `di_timing-GS`, `halt_ime1_timing2-GS` and a 9-ROM mooneye `ppu` suite |
 | M4 | Speed measurement of the headless core on RP2350 and RP2040 dev boards | Picks the handheld MCU | Deferred: there are no dev boards yet |
-| M5 | Desktop app with video, input and battery saves | (no explicit test criterion in README) | Implemented on `feature/m5-desktop` (2026-12-15), awaiting a manual check on Sebastian's other PC; not merged and not ticked in the README |
+| M5 | Desktop app with video, input and battery saves | (no explicit test criterion in README) | Done pending merge: implemented on `feature/m5-desktop` (2026-12-15); manual check passed (Sebastian ran the app on dmg-acid2 and the window showed the correct picture); the README ticks M5 |
 | M6 | APU and audio-paced timing | Passes blargg `dmg_sound` | Not started |
 | M7 | MBC2, MBC3 with RTC, MBC5 | mooneye `oam_dma/sources-GS` (needs MBC5, moved here from M2); otherwise no explicit test criterion in README | Not started |
 | M8 | Browser build | (no explicit test criterion in README) | Not started |
@@ -99,20 +99,20 @@ pass. Not passing and not required: `ppu/intr_2_mode0_timing_sprites`, `ppu/lcdo
 with 13 accepted fixes, then a simplification pass; aislop 100/100, dupehound 0.0 percent.
 
 M4, the speed measurement of the headless core on RP2350 and RP2040 dev boards (which picks the handheld MCU,
-[[MCU performance]]), is deferred because there are no boards yet. M5, the desktop app, is implemented
-and awaiting a manual check (see below). Open question for M4 when boards exist: the protocol; the core has a renderer and `skip_frame`, so
+[[MCU performance]]), is deferred because there are no boards yet. M5, the desktop app, is done (see below). Open question for M4 when boards exist: the protocol; the core has a renderer and `skip_frame`, so
 the measurement can include or exclude pixel work.
 
 ## M5 in detail
 
 Implemented on `feature/m5-desktop` ([[Changelog]], [[gb-desktop overview]]): an eframe window with menus,
 drag-and-drop, scaling 1 to 6, keyboard and gamepad input, `.sav` battery saves and wall-clock pacing
-([[ADR-0009 Wall-clock pacing until the APU exists]]). Two unit tests; the window itself was not tested
-automatically. Review: 4 Codex rounds, 17 accepted fixes; aislop 100/100, dupehound 0 percent.
+([[ADR-0009 Wall-clock pacing until the APU exists]]). Two unit tests; the window itself is not tested
+automatically (checked manually, see below). Review: 4 Codex rounds, 17 accepted fixes; aislop 100/100, dupehound 0 percent.
 
-Status: awaiting a manual check on Sebastian's other PC before the branch is merged and the README ticks M5.
-M4 stays deferred (no boards). Next after the check: M6 (APU and audio-paced timing), which replaces the
-wall-clock pacing.
+Manual check passed on 2026-12-15: Sebastian ran `cargo run -p gb-desktop -- .../dmg-acid2.gb` and the window
+showed the correct dmg-acid2 picture (the "Hello World!" face). The README ticks M5 and its status line says M5;
+the branch is not merged yet. M4 stays deferred (no boards). Next milestone: M6 (APU and audio-paced timing),
+which replaces the wall-clock pacing.
 
 ## Dependency graph
 

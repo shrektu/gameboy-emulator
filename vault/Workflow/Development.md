@@ -38,6 +38,11 @@ build without that package and without sudo works with a pkg-config shim: a `lib
 
 Run: `cargo run --release -p gb-desktop -- path/to/rom.gb`.
 
+Build time: the workspace release profile (`lto = true`, `codegen-units = 1`) makes the final link of
+`gb-desktop` take several minutes (eframe and wgpu). For quick UI checks use the dev profile
+(`cargo run -p gb-desktop -- path/to/rom.gb`; `[profile.dev]` has `opt-level = 1`). A lighter release profile for
+the app (for example thin LTO) is a possible later improvement; open question, not done.
+
 UI code: the implementer first wrote against an older egui API (`update`, `TopBottomPanel`). eframe 0.38 uses
 `App::ui`, `egui::Panel::top`, a one-argument `on_exit` and `DroppedFile::path()`. Check the registry sources of
 the pinned version before writing UI code ([[gb-desktop app module]]).
