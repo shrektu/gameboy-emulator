@@ -1,0 +1,50 @@
+---
+tags: [hardware, dma, oam]
+updated: 2026-12-15
+---
+
+# OAM DMA
+
+Part of [[Home]]. Reference for the OAM DMA transfer as the core models it (milestone M2). Code:
+[[dma module]] (`dma.rs`) driven by [[bus module]]. Design source: the OAM DMA code in mooneye-gb
+(`core/src/hardware.rs`); behaviour checked with the five mooneye OAM DMA ROMs ([[Test results]]).
+
+## Register
+
+Register 0xFF46 (DMA). A write starts a transfer of 160 bytes from source address `value * 0x100` to OAM
+(0xFE00-0xFE9F). A read returns the last value written; after boot it reads 0xFF (`DMA_BOOT_VALUE`).
+
+## Timeline as modelled
+
+The bus calls `Dma::next_transfer()` at the start of every M-cycle, before the timer and the other peripherals
+tick and before the access of that cycle. State machine: write to 0xFF46 -> *requested* -> *starting* ->
+*active*, one state per M-cycle, which gives two M-cycles of start delay. While *active* one byte is copied
+per M-cycle: byte `index` from `source_page * 0x100 + index` into OAM offset `index`, for indices 0 to 159. A
+write made while a transfer runs replaces it when the new transfer reaches the active state (the old one stops
+at that point); this is what `oam_dma_restart` checks. Derived from the code: a write in M-cycle N copies
+byte 0 in the tick of M-cycle N+3 and byte 159 in N+162, and OAM is blocked for accesses in cycles N+2 to N+161
+(the `active` flag is set after the tick of N+2 and cleared by the tick that copies byte 159).
+
+## Effects while a transfer is active
+
+- Reads of 0xFE00-0xFE9F return 0xFF (open bus); writes to it are ignored.
+- Only OAM is blocked. The CPU can still read ROM, WRAM and HRAM; the bus conflict a real DMG has on the
+  external bus is not modelled. This matches mooneye-gb, which the tests were written against.
+
+## Sources
+
+`read_dma_source` in the bus maps the source address:
+
+| Source address | Read from |
+| --- | --- |
+| 0x0000-0x7FFF and 0xA000-0xBFFF | cartridge (ROM, mapper, RAM) |
+| 0x8000-0x9FFF | VRAM |
+| 0xC000-0xDFFF | WRAM |
+| 0xE000 and above | WRAM, offset from 0xE000 (the echo mirror; this includes pages 0xFE and 0xFF, which therefore read WRAM instead of OAM or I/O) |
+
+## Not modelled
+
+- Bus conflicts and CPU access restrictions outside OAM during the transfer.
+- `oam_dma/sources-GS` needs MBC5 and moved to M7 ([[Roadmap]]).
+- VRAM and OAM lockout by the PPU (M3, [[PPU timing]]).
+- Open question: behaviour of DMA from source pages 0xFE and 0xFF on real hardware; the core uses the WRAM mirror.

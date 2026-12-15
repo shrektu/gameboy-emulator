@@ -87,12 +87,12 @@ impl Cpu {
             CpuState::Running => {}
         }
 
+        let opcode = bus.read(self.registers.pc);
         if self.ime && bus.pending_interrupts() != 0 {
             self.dispatch_interrupt(bus);
             return;
         }
 
-        let opcode = bus.read(self.registers.pc);
         if self.halt_bug {
             self.halt_bug = false;
         } else {
@@ -119,9 +119,13 @@ impl Cpu {
         } else {
             self.registers.pc
         };
-        self.push_u16(bus, return_pc);
-
+        let [lo, hi] = return_pc.to_le_bytes();
+        self.registers.sp = self.registers.sp.wrapping_sub(1);
+        bus.write(self.registers.sp, hi);
         let pending = bus.pending_interrupts();
+        self.registers.sp = self.registers.sp.wrapping_sub(1);
+        bus.write(self.registers.sp, lo);
+
         if pending == 0 {
             self.registers.pc = CANCELLED_DISPATCH_VECTOR;
         } else {
@@ -129,7 +133,6 @@ impl Cpu {
             bus.acknowledge_interrupt(1 << bit);
             self.registers.pc = INTERRUPT_VECTOR_BASE + INTERRUPT_VECTOR_STRIDE * u16::from(bit);
         }
-        bus.idle();
     }
 
     fn fetch_u8<B: Bus>(&mut self, bus: &mut B) -> u8 {

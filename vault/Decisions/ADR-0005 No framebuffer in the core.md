@@ -1,6 +1,6 @@
 ---
 tags: [adr, decision, api, video]
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 # ADR-0005 No framebuffer in the core
@@ -31,8 +31,8 @@ how a slow host skips frames.
 
 ## Consequences
 
-- `GameBoy` after M1 exposes only `step`, `take_serial_output` and `cartridge_ram`; `run_frame`, input and the
-  sinks arrive with M2, M3 and M5 ([[Roadmap]]).
+- `GameBoy` after M2 exposes `step`, `take_serial_output`, `cartridge_ram` and `set_buttons` (input arrived in
+  M2); `run_frame` and the sinks arrive with M3 and M5 ([[Roadmap]]).
 - The scanline sink fits the scanline renderer ([[ADR-0003 M-cycle CPU and scanline PPU]]): a line is complete
   when mode 3 ends and can be pushed immediately.
 - Tests for picture output (`dmg-acid2`, `cgb-acid2`) must build their own frame from the sink

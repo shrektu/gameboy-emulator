@@ -6,7 +6,7 @@ updated: 2026-12-14
 # cartridge module
 
 Part of [[Home]]; see [[gb-core overview]]. Files under `crates/gb-core/src/cartridge/`: `mod.rs` (147 lines),
-`header.rs` (124), `mbc1.rs` (100). Hardware: [[Cartridge header]], [[MBC1]].
+`header.rs` (142), `mbc1.rs` (100). Hardware: [[Cartridge header]], [[MBC1]].
 
 ## Responsibility
 

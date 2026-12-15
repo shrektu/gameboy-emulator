@@ -1,6 +1,6 @@
 ---
 tags: [research, mcu, performance]
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 # MCU performance
@@ -50,5 +50,5 @@ Only a desktop number: the combined `cpu_instrs.gb` at about 108 times real time
 ## Open questions
 
 - M4 protocol: which ROM, which clock, whether sound and full-frame rendering are included.
-- Whether the timer's per-T-cycle loop ([[timer module]]) is a hotspot on the MCU.
+- Whether the per-M-cycle work of the bus (DMA, timer, serial, PPU ticks, see [[bus module]]) is a hotspot on the MCU. The timer's per-T-cycle loop of M1 no longer exists.
 - Cost of a 16-bit-per-pixel line push by DMA relative to emulation time.

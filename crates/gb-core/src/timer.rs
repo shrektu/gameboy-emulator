@@ -1,4 +1,5 @@
 const DMG_COUNTER: u16 = 0xABCC;
+const T_CYCLES_PER_M_CYCLE: u16 = 4;
 const TAC_MASK: u8 = 0x07;
 const TAC_UNUSED_BITS: u8 = 0xF8;
 const TAC_ENABLE_BIT: u8 = 0x04;
@@ -15,7 +16,8 @@ pub(crate) struct Timer {
     tima: u8,
     tma: u8,
     tac: u8,
-    overflow_pending: bool,
+    reload_pending: bool,
+    reloaded_this_cycle: bool,
 }
 
 impl Timer {
@@ -25,18 +27,21 @@ impl Timer {
             tima: 0,
             tma: 0,
             tac: 0,
-            overflow_pending: false,
+            reload_pending: false,
+            reloaded_this_cycle: false,
         }
     }
 
-    pub(crate) fn tick(&mut self, t_cycles: u8) -> bool {
-        let mut overflow = core::mem::take(&mut self.overflow_pending);
-        for _ in 0..t_cycles {
-            let prev = self.timer_signal();
-            self.counter = self.counter.wrapping_add(1);
-            overflow |= self.falling_edge_overflows(prev);
+    pub(crate) fn tick(&mut self) -> bool {
+        self.reloaded_this_cycle = core::mem::take(&mut self.reload_pending);
+        let prev = self.timer_signal();
+        self.counter = self.counter.wrapping_add(T_CYCLES_PER_M_CYCLE);
+        if self.reloaded_this_cycle {
+            self.tima = self.tma;
+        } else {
+            self.increment_on_falling_edge(prev);
         }
-        overflow
+        self.reloaded_this_cycle
     }
 
     pub(crate) fn read_div(&self) -> u8 {
@@ -46,7 +51,7 @@ impl Timer {
     pub(crate) fn write_div(&mut self) {
         let prev = self.timer_signal();
         self.counter = 0;
-        self.overflow_pending |= self.falling_edge_overflows(prev);
+        self.increment_on_falling_edge(prev);
     }
 
     pub(crate) fn read_tima(&self) -> u8 {
@@ -54,7 +59,10 @@ impl Timer {
     }
 
     pub(crate) fn write_tima(&mut self, value: u8) {
-        self.tima = value;
+        if !self.reloaded_this_cycle {
+            self.tima = value;
+            self.reload_pending = false;
+        }
     }
 
     pub(crate) fn read_tma(&self) -> u8 {
@@ -63,6 +71,9 @@ impl Timer {
 
     pub(crate) fn write_tma(&mut self, value: u8) {
         self.tma = value;
+        if self.reloaded_this_cycle {
+            self.tima = value;
+        }
     }
 
     pub(crate) fn read_tac(&self) -> u8 {
@@ -72,7 +83,7 @@ impl Timer {
     pub(crate) fn write_tac(&mut self, value: u8) {
         let prev = self.timer_signal();
         self.tac = value & TAC_MASK;
-        self.overflow_pending |= self.falling_edge_overflows(prev);
+        self.increment_on_falling_edge(prev);
     }
 
     fn timer_signal(&self) -> bool {
@@ -88,18 +99,19 @@ impl Timer {
         (self.counter & bit_mask) != 0
     }
 
-    fn falling_edge_overflows(&mut self, prev: bool) -> bool {
-        prev && !self.timer_signal() && self.increment_tima()
+    fn increment_on_falling_edge(&mut self, prev_signal: bool) {
+        if prev_signal && !self.timer_signal() {
+            self.increment_tima();
+        }
     }
 
-    fn increment_tima(&mut self) -> bool {
+    fn increment_tima(&mut self) {
         let (next, overflow) = self.tima.overflowing_add(1);
         if overflow {
-            self.tima = self.tma;
-            true
+            self.tima = 0;
+            self.reload_pending = true;
         } else {
             self.tima = next;
-            false
         }
     }
 }

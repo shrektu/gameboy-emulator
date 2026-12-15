@@ -4,13 +4,13 @@ A Game Boy emulator written in Rust around one portable core: the same `no_std` 
 desktop, in the browser (WebAssembly) and on a handheld built on a microcontroller (RP2350 first,
 STM32H7 second).
 
-Status: M1. The CPU, the cartridge (ROM only, MBC1), the timer and the serial port pass blargg `cpu_instrs`; nothing is drawn yet.
+Status: M2. The CPU, timer, interrupts, OAM DMA and joypad match the blargg timing ROMs and the mooneye timer, interrupt and DMA tests; nothing is drawn yet.
 
 ## Layout
 
 | Path | What | State |
 | --- | --- | --- |
-| `crates/gb-core` | emulation core (`no_std`, no allocator, no unsafe) | M1 |
+| `crates/gb-core` | emulation core (`no_std`, no allocator, no unsafe) | M2 |
 | `apps/gb-desktop` | desktop app and debugger (eframe/egui, cpal, gilrs) | planned |
 | `apps/gb-web` | WebAssembly library and demo page (wasm-bindgen, TypeScript) | planned |
 | `firmware/gb-console` | board-independent handheld firmware (Embassy, embedded-hal) | planned |
@@ -40,7 +40,7 @@ cargo build -p gb-core --target wasm32-unknown-unknown
 
 - [x] M0: repository skeleton and CI
 - [x] M1: cartridge (ROM only, MBC1), bus, SM83 CPU, basic timer and serial; passes blargg `cpu_instrs` and the SingleStepTests
-- [ ] M2: exact timer and interrupt timing, joypad; passes blargg `instr_timing`, `mem_timing` and the mooneye timer tests
+- [x] M2: exact timer and interrupt timing, OAM DMA, joypad; passes blargg `instr_timing`, `mem_timing` and the mooneye timer, interrupt and OAM DMA tests
 - [ ] M3: DMG PPU; passes `dmg-acid2`
 - [ ] M4: speed measurement of the headless core on RP2350 and RP2040 dev boards; picks the handheld MCU
 - [ ] M5: desktop app with video, input and battery saves

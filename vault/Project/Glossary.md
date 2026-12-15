@@ -1,6 +1,6 @@
 ---
 tags: [project, glossary]
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 # Glossary
@@ -27,9 +27,15 @@ code.
 - **APU**: audio processing unit; planned for M6, not present in the code.
 - **LCDC**: LCD control register at 0xFF40; bit 7 turns the LCD on.
 - **LY**: the current scanline register at 0xFF44; counts 0 to 153.
-- **LYC**: the LY compare register at 0xFF45; the comparison is not implemented after M1.
-- **STAT**: LCD status register at 0xFF41; its mode bits and interrupt sources are not implemented after M1.
+- **LYC**: the LY compare register at 0xFF45; the comparison is not implemented after M2.
+- **STAT**: LCD status register at 0xFF41; its mode bits and interrupt sources are not implemented after M2.
 - **OAM**: object attribute memory, 160 bytes at 0xFE00 to 0xFE9F, holds sprite data.
+- **OAM DMA**: the transfer started by a write to 0xFF46 that copies 160 bytes into OAM, one per M-cycle, and blocks OAM access meanwhile ([[OAM DMA]], [[dma module]]).
+- **P1**: the joypad register at 0xFF00 ([[Joypad]]).
+- **Buttons**: the public bitflags type for the pressed set, passed to `GameBoy::set_buttons`.
+- **Reload cycle**: the M-cycle after a TIMA overflow in which TMA is loaded into TIMA and the TIMER interrupt is requested ([[Timer]]).
+- **Opcode fetch sampling**: the CPU samples pending interrupts during the opcode fetch cycle, after its tick ([[SM83 CPU]]).
+- **mooneye-gb**: the reference emulator by the author of the mooneye tests; the design source for the M2 timer, dispatch and OAM DMA.
 - **VRAM**: video RAM, 8 KiB at 0x8000 to 0x9FFF.
 - **WRAM**, **HRAM**: work RAM (8 KiB at 0xC000) and high RAM (127 bytes at 0xFF80 to 0xFFFE) ([[Memory map]]).
 - **Echo RAM**: the mirror of WRAM at 0xE000 to 0xFDFF.
