@@ -74,11 +74,10 @@ and aislop 100/100.
 Before planning a milestone, run the current core against the candidate test ROMs with a throw-away probe
 program outside the repository, then scope the milestone by what actually fails. Check the hardware behaviour
 in the reference emulator and in the test ROM sources instead of guessing. M2 followed this: the recon showed
-which timer, interrupt and instruction-timing ROMs failed, and the fixes were taken from mooneye-gb
-(`core/src/hardware.rs`, `core/src/hardware/timer.rs`, `core/src/cpu.rs`) and from the mooneye-test-suite
-sources (`acceptance/interrupts/ie_push.s`, `acceptance/timer/rapid_toggle.s`, `acceptance/di_timing-GS.s`,
+which timer, interrupt and instruction-timing ROMs failed, and the fixes were written from the observed
+behaviour and the MIT-licensed mooneye-test-suite sources (`acceptance/interrupts/ie_push.s`, `acceptance/timer/rapid_toggle.s`, `acceptance/di_timing-GS.s`,
 `acceptance/halt_ime1_timing2-GS.s`). Root causes were found with the failing ROMs (for example the late
-interrupt sampling with `rapid_toggle`). See [[Roadmap]] and [[Changelog]].
+interrupt sampling with `rapid_toggle`). mooneye-gb was a behaviour reference only ([[Licence hygiene]]). See [[Roadmap]] and [[Changelog]].
 
 ## Debugging method used in M3
 

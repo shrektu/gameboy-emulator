@@ -32,8 +32,8 @@ nibble (shifted down) the button lines.
 The interrupt (IF bit 4, vector 0x0060, see [[Interrupts]]) is requested on a 1-to-0 transition of any of
 P10-P13, evaluated in two places: when the host calls `set_buttons` (a press changes a selected line) and when
 the game writes P1 (a new selection can expose an already pressed key and pull a line low). Pressing a key
-whose group is not selected raises nothing. This line-edge rule follows Pan Docs; mooneye-gb simplifies it to
-"any key press". It was a finding of Codex review round 1. The negative test (no group selected, press, no
+whose group is not selected raises nothing. This line-edge rule follows Pan Docs; the mooneye-gb behaviour
+reference treats it as "any key press". It was a finding of Codex review round 1. The negative test (no group selected, press, no
 interrupt) was mutation-checked: making every key press raise the interrupt makes it fail.
 
 ## Not modelled

@@ -5,7 +5,7 @@ updated: 2026-12-15
 
 # Roadmap
 
-Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2026-12-15 (M3 implemented, pending commit and merge).
+Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2026-12-15 (M0 to M3 merged, M4 deferred, M5 next).
 
 ## Milestones
 
@@ -14,9 +14,9 @@ Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2
 | M0 | Repository skeleton and CI | CI runs fmt, clippy, tests and three cross builds | Done (commit `208a179`, 2026-12-14) |
 | M1 | Cartridge (ROM only, MBC1), bus, SM83 CPU, basic timer and serial | Passes blargg `cpu_instrs` and the SingleStepTests | Done: merged into `master` as PR #1 (commit `bdbc16d`, merge `064b81f`, 2026-12-14, CI green) after six review rounds |
 | M2 | Exact timer and interrupt timing, OAM DMA, joypad | Passes blargg `instr_timing`, `mem_timing` and the mooneye timer, interrupt and OAM DMA tests | Done: merged into `master` as PR #2 (merge `17d3d68`, 2026-12-15) |
-| M3 | DMG PPU (also exact VBlank timing) | Passes `dmg-acid2`; mooneye `di_timing-GS` and `halt_ime1_timing2-GS` moved here from M2 | Done pending merge: implemented on `feature/m3-ppu` (uncommitted, 2026-12-15). Passes dmg-acid2 (frame 8), blargg halt_bug and mem_timing-2 screenshots, `di_timing-GS`, `halt_ime1_timing2-GS` and a 9-ROM mooneye `ppu` suite; next is M4 |
-| M4 | Speed measurement of the headless core on RP2350 and RP2040 dev boards | Picks the handheld MCU | Not started |
-| M5 | Desktop app with video, input and battery saves | (no explicit test criterion in README) | Not started |
+| M3 | DMG PPU (also exact VBlank timing) | Passes `dmg-acid2`; mooneye `di_timing-GS` and `halt_ime1_timing2-GS` moved here from M2 | Done: merged into `master` as PR #3 (merge `c1dd823`, 2026-12-15). Passes dmg-acid2 (frame 8), blargg halt_bug and mem_timing-2 screenshots, `di_timing-GS`, `halt_ime1_timing2-GS` and a 9-ROM mooneye `ppu` suite |
+| M4 | Speed measurement of the headless core on RP2350 and RP2040 dev boards | Picks the handheld MCU | Deferred: there are no dev boards yet |
+| M5 | Desktop app with video, input and battery saves | (no explicit test criterion in README) | Not started; the next milestone to start |
 | M6 | APU and audio-paced timing | Passes blargg `dmg_sound` | Not started |
 | M7 | MBC2, MBC3 with RTC, MBC5 | mooneye `oam_dma/sources-GS` (needs MBC5, moved here from M2); otherwise no explicit test criterion in README | Not started |
 | M8 | Browser build | (no explicit test criterion in README) | Not started |
@@ -98,9 +98,10 @@ pass. Not passing and not required: `ppu/intr_2_mode0_timing_sprites`, `ppu/lcdo
 `ppu/lcdon_write_timing-GS`. Known gaps decided out of scope are listed in [[ppu module]]. Review: six Codex rounds
 with 13 accepted fixes, then a simplification pass; aislop 100/100, dupehound 0.0 percent.
 
-Next: M4, the speed measurement of the headless core on RP2350 and RP2040 dev boards, which picks the handheld
-MCU ([[MCU performance]]). Open question: the M4 protocol; the core now has a renderer and `skip_frame`, so the
-measurement can include or exclude pixel work.
+M4, the speed measurement of the headless core on RP2350 and RP2040 dev boards (which picks the handheld MCU,
+[[MCU performance]]), is deferred because there are no boards yet. The next milestone to start is M5, the
+desktop app. Open question for M4 when boards exist: the protocol; the core has a renderer and `skip_frame`, so
+the measurement can include or exclude pixel work.
 
 ## Dependency graph
 

@@ -9,8 +9,8 @@ Long-term memory of the project: what the real hardware does, what this code mod
 made, what the tests say, and what is still missing. Every commit updates the [[Changelog]] and the notes it
 touches (see [[Development]]). Code carries no comments, so the explanations live here and in `docs/`.
 
-Current state (2026-12-15): M0, M1 and M2 done (merged as PR #1 and PR #2), M3 (DMG PPU) implemented on
-`feature/m3-ppu` and pending commit and merge; next is M4. See [[Roadmap]].
+Current state (2026-12-15): M0 to M3 done (M1, M2 and M3 merged as PR #1, PR #2 and PR #3); M4 (speed
+measurement) is deferred until dev boards exist and M5 (desktop app) is next. See [[Roadmap]].
 
 ## Project
 
