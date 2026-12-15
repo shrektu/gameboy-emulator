@@ -92,6 +92,20 @@ emulated seconds equals the reference and otherwise fails naming the differing p
 
 The comparison was checked to be strict: mismatched ROM and reference pairs differ by thousands of pixels.
 
+## gb-desktop unit tests (M5)
+
+Two unit tests live inside the `gb-desktop` crate and run with `cargo test --workspace` (they need no test ROMs):
+
+- `battery::tests::store_then_load_roundtrip_and_wrong_size_returns_zeros`: `save_path` gives `game.sav.sav` and
+  `game.SAV.sav` for ROMs named `game.sav` and `game.SAV`; `store` then `load` round-trips; loading with a
+  different expected size returns zeros and moves the old file to `game.sav.bak` ([[gb-desktop battery module]]).
+- `emulator::tests::emulator_thread_writes_battery_save_on_stop`: a generated 32 KiB MBC1 + RAM + battery ROM
+  stores 0x42 and 0xBE at 0xA000 and 0xA001; the thread is started without a UI context, stopped after the
+  first frame, and the `.sav` must be 8 KiB with those bytes ([[gb-desktop emulator module]]).
+
+Not covered automatically: the window, menus, drag-and-drop, keyboard and gamepad input, and pacing. Only a manual
+check exists: on 2026-12-15 Sebastian ran the app on dmg-acid2 and the picture was correct ([[Test results]]).
+
 ## Joypad tests
 
 `tests/joypad.rs` builds tiny 32 KiB ROMs in memory (valid header checksum, a JOYPAD handler at 0x0060, a
@@ -134,6 +148,7 @@ cargo test -p gb-core --test blargg
 cargo test -p gb-core --test mooneye
 cargo test -p gb-core --test joypad
 cargo test -p gb-core --test screenshots
+cargo test -p gb-desktop
 cargo test -p gb-core sm83_single_step_tests
 ```
 

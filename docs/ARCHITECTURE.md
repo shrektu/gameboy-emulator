@@ -98,7 +98,7 @@ unsupported mapper, or a RAM buffer smaller than the header asks for is rejected
 
 | Host | Stack |
 | --- | --- |
-| Desktop | eframe/egui 0.38 for the window, the picture and the debugger; cpal 0.18 for audio; gilrs 0.11 for gamepads; rfd for file dialogs. Emulation runs on its own thread and is paced by the fill level of the audio buffer. |
+| Desktop | eframe/egui 0.38 for the window, the picture and the debugger; cpal 0.18 for audio; gilrs 0.11 for gamepads; rfd for file dialogs. Emulation runs on its own thread and is paced by the fill level of the audio buffer (until the APU exists in M6, it is paced by the wall clock, one frame per 70 224 T-cycles). |
 | Browser | wasm-bindgen 0.2 built with wasm-pack 0.15, exporting one class. A TypeScript and Vite page draws to a 2D canvas, plays audio through an AudioWorklet, reads the Gamepad API and keeps saves in IndexedDB. No egui in the browser bundle. |
 | Handheld | Embassy (embassy-rp 0.10 or embassy-stm32 0.6), embedded-hal 1.0, defmt and probe-rs. One core emulates; the other pushes lines to the LCD by DMA and feeds an I2S DAC. embedded-sdmmc reads ROMs and saves from an SD card; a ROM is copied to flash and executed in place. embedded-graphics draws the menu. |
 

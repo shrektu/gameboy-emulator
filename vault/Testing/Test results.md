@@ -48,6 +48,14 @@ the HALT exit without an extra fetch cycle (fixed `di_timing-GS`, `halt_ime1_tim
 LY reading the next line from dot 452 (`hblank_ly_scx_timing-GS`). The screenshot comparison was checked to be
 strict: mismatched pairs differ by thousands of pixels.
 
+## gb-desktop (M5)
+
+Two unit tests (battery store and load including the wrong-size `.bak` case and the `.sav`/`.SAV` ROM names; the
+emulation thread writing the `.sav` of a generated MBC1 + RAM + battery ROM on stop) pass, as reported by the
+coordinator on `feature/m5-desktop` (2026-12-15). The window is not tested automatically. Manual check passed
+on 2026-12-15: Sebastian ran `cargo run -p gb-desktop -- .../dmg-acid2.gb` and the window showed the correct
+dmg-acid2 picture (the "Hello World!" face). Gates: aislop 100/100, dupehound 0 percent. The core suites are unchanged.
+
 ## Speed measurement
 
 Measured at M1 (before the M2 and M3 changes; not repeated since, and the M3 renderer now adds pixel work): combined `cpu_instrs.gb` on the development PC, release build: 53.48 s of emulated time finished in 0.49 s,
@@ -77,3 +85,4 @@ works as a whole, see [[Development]]).
   profile uses `opt-level = 1` because the ROM tests are too slow unoptimised).
 - 2026-12-15: M2 suites added (blargg `instr_timing`, `mem_timing`, mooneye timer, interrupt and OAM DMA ROMs, joypad tests); all pass; suite runtime about 4 s.
 - 2026-12-15: M3 suites added (mooneye `ppu` suite, `di_timing-GS`, `halt_ime1_timing2-GS`, screenshot tests); all required ones pass.
+- 2026-12-15: M5 added two `gb-desktop` unit tests; manual check of the app passed (dmg-acid2 picture correct).

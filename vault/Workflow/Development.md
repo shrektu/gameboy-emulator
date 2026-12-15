@@ -29,11 +29,29 @@ cargo build -p gb-core --target wasm32-unknown-unknown
 
 These are the commands in `README.md` and, in this order, the steps of the CI job.
 
+## Building the desktop app
+
+`apps/gb-desktop` uses gilrs, which needs the libudev headers on Linux (`libudev-dev` on Debian-based systems).
+CI installs it (`sudo apt-get update && sudo apt-get install -y libudev-dev` before the build steps). A local
+build without that package and without sudo works with a pkg-config shim: a `libudev.pc` file plus a
+`libudev.so` symlink to the system `libudev.so.1`, in a directory pointed to by `PKG_CONFIG_PATH`.
+
+Run: `cargo run --release -p gb-desktop -- path/to/rom.gb`.
+
+Build time: the workspace release profile (`lto = true`, `codegen-units = 1`) makes the final link of
+`gb-desktop` take several minutes (eframe and wgpu). For quick UI checks use the dev profile
+(`cargo run -p gb-desktop -- path/to/rom.gb`; `[profile.dev]` has `opt-level = 1`). A lighter release profile for
+the app (for example thin LTO) is a possible later improvement; open question, not done.
+
+UI code: the implementer first wrote against an older egui API (`update`, `TopBottomPanel`). eframe 0.38 uses
+`App::ui`, `egui::Panel::top`, a one-argument `on_exit` and `DroppedFile::path()`. Check the registry sources of
+the pinned version before writing UI code ([[gb-desktop app module]]).
+
 ## CI (`.github/workflows/ci.yml`)
 
 Triggers: push to `master` and every pull request. One job `check` on `ubuntu-latest`:
 
-1. checkout, `rustup toolchain install`, `Swatinem/rust-cache`;
+1. checkout, `rustup toolchain install`, `Swatinem/rust-cache`, install `libudev-dev` (added in M5);
 2. `cargo fmt --all --check`;
 3. `cargo clippy --workspace --all-targets -- -D warnings`;
 4. cache `test-roms` keyed on the hash of `scripts/fetch-test-roms.sh`, then run the script;
