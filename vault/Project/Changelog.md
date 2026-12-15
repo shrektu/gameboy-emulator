@@ -8,9 +8,19 @@ updated: 2026-12-15
 Part of [[Home]]. One entry per commit, newest first: what changed and why, linked to the notes it touched.
 Rule: every commit adds an entry here (see [[Development]]).
 
-## Unreleased (feature/m3-ppu)
+## Unreleased (feature/licence-behaviour-note)
 
-Milestone M3 ([[Roadmap]]): the DMG PPU. Implemented and uncommitted on 2026-12-15.
+Licence note, 2026-12-15 (decision by Sebastian): mooneye-gb (GPL-3.0) is recorded as a behaviour-only
+reference for M2. It was used only to cross-check the observed hardware behaviour of the timer, interrupt
+dispatch and OAM DMA; no code was copied from it and the implementation was written from the observed behaviour
+and the MIT-licensed test ROM sources. The open question in [[Licence hygiene]] is closed. The M2 notes no
+longer call mooneye-gb a "design source" and no longer cite its files ([[Timer]], [[SM83 CPU]], [[OAM DMA]],
+[[Joypad]], [[Glossary]], [[Development]]); the test ROM names are the primary sources. [[Roadmap]]: M3 merged,
+M4 deferred, M5 next.
+
+## 2026-12-15 — M3 (PR #3, merge c1dd823)
+
+Milestone M3 ([[Roadmap]]): the DMG PPU. Merged into `master` as PR #3 (merge commit `c1dd823`).
 
 - Docs: `README.md` status moved to M3, the crate row to M3 and the M3 roadmap line is ticked (DMG PPU with a
   scanline renderer; passes dmg-acid2, the blargg halt_bug and mem_timing-2 screenshots and the mooneye PPU
@@ -75,24 +85,26 @@ joypad"). Milestone M2 ([[Roadmap]]): exact timer and interrupt timing, OAM DMA,
   loop over T-cycles. After an overflow TIMA reads 0 for one M-cycle, then TMA is loaded and TIMER is
   requested in that reload cycle. A TIMA write in the reload cycle is ignored, a TIMA write in the overflow
   cycle cancels the reload and the interrupt, a TMA write in the reload cycle also lands in TIMA. This replaced
-  `overflow_pending`. Sources: mooneye-gb `core/src/hardware/timer.rs` and the tests `timer/rapid_toggle`,
-  `tima_reload`, `tima_write_reloading`, `tma_write_reloading`.
+  `overflow_pending`. Primary sources: the test ROMs `timer/rapid_toggle`, `tima_reload`,
+  `tima_write_reloading`, `tma_write_reloading`; the behaviour was cross-checked against mooneye-gb (behaviour
+  reference only, no code taken, [[Licence hygiene]]).
 - Interrupt dispatch ([[cpu module]], [[SM83 CPU]], [[Interrupts]]): interrupts are sampled during the opcode
   fetch cycle, after its tick. Root cause found with `rapid_toggle`: the old code sampled before the fetch and
   entered the handler one `DEC BC` late (BC = 0xFFD8 instead of 0xFFD9). Dispatch is now: the fetch read
   (discarded, PC unchanged), idle, idle, push PC high, sample IE and IF, push PC low, then the vector or
   0x0000. This implements `ie_push` rounds 1, 3 and 4: IE written by the high-byte push cancels, IE written by
-  the low-byte push is too late, with two pending the other one is taken. Sources: mooneye-gb `core/src/cpu.rs`
-  and `acceptance/interrupts/ie_push.s`.
+  the low-byte push is too late, with two pending the other one is taken. Primary sources: the test ROM
+  `acceptance/interrupts/ie_push` and its source comments; cross-checked against mooneye-gb (behaviour
+  reference only, no code taken).
 - OAM DMA (new [[dma module]], [[OAM DMA]], [[bus module]]): `dma.rs` holds register 0xFF46 and the state
   machine; the bus drives it at the start of every M-cycle, copies one byte per M-cycle, returns 0xFF for OAM
   reads and ignores OAM writes while active. Sources at 0xE000 and above mirror WRAM. FF46 reads back the last
-  write (0xFF after boot). The dead DMA register was removed from `ppu.rs` ([[ppu module]]). Source:
-  mooneye-gb `core/src/hardware.rs`.
+  write (0xFF after boot). The dead DMA register was removed from `ppu.rs` ([[ppu module]]). Primary sources: the five
+  mooneye OAM DMA ROMs; cross-checked against mooneye-gb (behaviour reference only, no code taken).
 - Joypad (new [[joypad module]], [[Joypad]], [[machine module]]): public `Buttons` bitflags and
   `GameBoy::set_buttons`; P1 at 0xFF00 with select bits 4-5; the JOYPAD interrupt fires on a 1-to-0
-  transition of P10-P13, evaluated on button changes and on P1 writes (Codex round 1 finding; mooneye-gb
-  simplifies this to "any key press", Pan Docs describes the line edge). The negative joypad test was
+  transition of P10-P13, evaluated on button changes and on P1 writes (Codex round 1 finding; the mooneye-gb behaviour
+  reference treats it as "any key press", Pan Docs describes the line edge). The negative joypad test was
   mutation-checked.
 - Tests ([[Test suites]], [[Test results]]): `tests/blargg_cpu_instrs.rs` was replaced by `tests/blargg.rs`
   (17 ROMs), `tests/mooneye.rs` (13 timer ROMs, 30 interrupt and instruction timing ROMs, 5 OAM DMA ROMs),

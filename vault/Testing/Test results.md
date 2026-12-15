@@ -5,9 +5,9 @@ updated: 2026-12-15
 
 # Test results
 
-Part of [[Home]]. Suite descriptions: [[Test suites]]. Status for the M3 work on `feature/m3-ppu`
-(uncommitted, 2026-12-15), as reported by the coordinator; the tests were not re-run while updating this vault.
-M1 and M2 are merged (PR #1 and PR #2).
+Part of [[Home]]. Suite descriptions: [[Test suites]]. Status for the M3 work (`feature/m3-ppu`,
+merged as PR #3, 2026-12-15), as reported by the coordinator; the tests were not re-run while updating this
+vault. M1, M2 and M3 are merged (PR #1, #2, #3).
 
 ## Status per suite
 

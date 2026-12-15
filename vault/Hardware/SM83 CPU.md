@@ -73,7 +73,8 @@ the fetch entered the handler one `DEC BC` late (BC = 0xFFD8 instead of 0xFFD9).
 Sequence in the code (five M-cycles including the fetch read): fetch read; idle; idle; push of the PC high
 byte; the pending set is sampled **again**; push of the PC low byte; then the lowest set bit (highest
 priority) is acknowledged and PC becomes `0x0040 + 8 * bit`, or `CANCELLED_DISPATCH_VECTOR` (0x0000) when the
-second sample is empty. Design sources: mooneye-gb `core/src/cpu.rs` and `acceptance/interrupts/ie_push.s`.
+second sample is empty. Primary source: the mooneye ROM `acceptance/interrupts/ie_push`; behaviour cross-checked against mooneye-gb
+(behaviour reference only, no code taken, [[Licence hygiene]]).
 
 - **IE written by the push.** When SP is 0x0000 the high-byte push lands on 0xFFFF and overwrites IE. IE
   written by the high-byte push cancels the dispatch (nothing pending: no bit is acknowledged, PC = 0x0000);

@@ -35,7 +35,7 @@ code.
 - **Buttons**: the public bitflags type for the pressed set, passed to `GameBoy::set_buttons`.
 - **Reload cycle**: the M-cycle after a TIMA overflow in which TMA is loaded into TIMA and the TIMER interrupt is requested ([[Timer]]).
 - **Opcode fetch sampling**: the CPU samples pending interrupts during the opcode fetch cycle, after its tick ([[SM83 CPU]]).
-- **mooneye-gb**: the reference emulator by the author of the mooneye tests; the design source for the M2 timer, dispatch and OAM DMA.
+- **mooneye-gb**: the reference emulator by the author of the mooneye tests; GPL-3.0, used only as a behaviour reference for the M2 timer, dispatch and OAM DMA; no code taken ([[Licence hygiene]]).
 - **VRAM**: video RAM, 8 KiB at 0x8000 to 0x9FFF.
 - **WRAM**, **HRAM**: work RAM (8 KiB at 0xC000) and high RAM (127 bytes at 0xFF80 to 0xFFFE) ([[Memory map]]).
 - **Echo RAM**: the mirror of WRAM at 0xE000 to 0xFDFF.

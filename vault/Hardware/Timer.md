@@ -43,7 +43,8 @@ Because the edge, not the clock, drives TIMA, three things can cause an incremen
 
 ## Overflow and reload
 
-Added in M2, from mooneye-gb `core/src/hardware/timer.rs` and the mooneye timer ROMs:
+Added in M2, from the mooneye timer ROMs (the primary source) and cross-checked against mooneye-gb as a
+behaviour reference only, no code taken ([[Licence hygiene]]):
 
 1. When TIMA is incremented from 0xFF it becomes 0 and a reload is marked pending (`reload_pending`). No
    interrupt yet; TIMA reads 0 until the reload cycle.

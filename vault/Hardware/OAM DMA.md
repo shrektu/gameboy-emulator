@@ -6,8 +6,9 @@ updated: 2026-12-15
 # OAM DMA
 
 Part of [[Home]]. Reference for the OAM DMA transfer as the core models it (milestone M2). Code:
-[[dma module]] (`dma.rs`) driven by [[bus module]]. Design source: the OAM DMA code in mooneye-gb
-(`core/src/hardware.rs`); behaviour checked with the five mooneye OAM DMA ROMs ([[Test results]]).
+[[dma module]] (`dma.rs`) driven by [[bus module]]. Behaviour checked with the five mooneye OAM DMA ROMs
+([[Test results]]), the primary source; cross-checked against mooneye-gb as a behaviour reference only, no code
+taken ([[Licence hygiene]]).
 
 ## Register
 
@@ -29,7 +30,7 @@ byte 0 in the tick of M-cycle N+3 and byte 159 in N+162, and OAM is blocked for 
 
 - Reads of 0xFE00-0xFE9F return 0xFF (open bus); writes to it are ignored.
 - Only OAM is blocked. The CPU can still read ROM, WRAM and HRAM; the bus conflict a real DMG has on the
-  external bus is not modelled. This matches mooneye-gb, which the tests were written against.
+  external bus is not modelled. The five mooneye OAM DMA ROMs pass with this model.
 
 ## Sources
 
