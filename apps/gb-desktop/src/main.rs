@@ -1,4 +1,5 @@
 mod app;
+mod audio;
 mod battery;
 mod emulator;
 mod input;

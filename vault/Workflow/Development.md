@@ -1,6 +1,6 @@
 ---
 tags: [workflow, development, ci]
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
 # Development
@@ -36,6 +36,12 @@ CI installs it (`sudo apt-get update && sudo apt-get install -y libudev-dev` bef
 build without that package and without sudo works with a pkg-config shim: a `libudev.pc` file plus a
 `libudev.so` symlink to the system `libudev.so.1`, in a directory pointed to by `PKG_CONFIG_PATH`.
 
+Audio (M6): cpal needs the ALSA development headers on Linux (`libasound2-dev` on Debian-based systems). CI
+installs it together with `libudev-dev` (`sudo apt-get install -y libudev-dev libasound2-dev`). When only the
+runtime `libasound.so.2` is present and there is no sudo, a pkg-config shim works the same way as for libudev: an
+`alsa.pc` file plus a `libasound.so` symlink to the system `libasound.so.2`, in a directory pointed to by
+`PKG_CONFIG_PATH`.
+
 Run: `cargo run --release -p gb-desktop -- path/to/rom.gb`.
 
 Build time: the workspace release profile (`lto = true`, `codegen-units = 1`) makes the final link of
@@ -51,7 +57,7 @@ the pinned version before writing UI code ([[gb-desktop app module]]).
 
 Triggers: push to `master` and every pull request. One job `check` on `ubuntu-latest`:
 
-1. checkout, `rustup toolchain install`, `Swatinem/rust-cache`, install `libudev-dev` (added in M5);
+1. checkout, `rustup toolchain install`, `Swatinem/rust-cache`, install `libudev-dev` (added in M5) and `libasound2-dev` (added in M6);
 2. `cargo fmt --all --check`;
 3. `cargo clippy --workspace --all-targets -- -D warnings`;
 4. cache `test-roms` keyed on the hash of `scripts/fetch-test-roms.sh`, then run the script;

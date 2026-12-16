@@ -7,6 +7,7 @@ use gb_core::{CartridgeHeader, GameBoy};
 
 pub const T_CYCLES_PER_SECOND: u64 = 4_194_304;
 const REFERENCE_GRAY_LEVELS: [u8; 4] = [255, 170, 85, 0];
+const SAMPLE_RATE: u32 = 48_000;
 
 fn test_rom_path(relative: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -30,7 +31,7 @@ pub fn load_rom(relative: &str) -> Vec<u8> {
 pub fn game_boy(rom: Vec<u8>) -> GameBoy<Vec<u8>, Vec<u8>> {
     let header = CartridgeHeader::parse(&rom).expect("parse cartridge header");
     let ram = vec![0u8; header.ram_size()];
-    GameBoy::new(rom, ram).expect("construct GameBoy")
+    GameBoy::new(rom, ram, SAMPLE_RATE).expect("construct GameBoy")
 }
 
 #[allow(dead_code)]

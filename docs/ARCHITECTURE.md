@@ -46,15 +46,16 @@ different target with different profiles. It depends on `gb-core` by path.
 - `GameBoy<R, S>` is generic over its storage: `R: Deref<Target = [u8]>` holds the ROM and
   `S: DerefMut<Target = [u8]>` holds the cartridge RAM. Desktop and browser pass `Vec<u8>`; the handheld
   passes `&'static [u8]` mapped from flash and a static RAM buffer. The core never copies a ROM.
-- `run_frame` emulates until the next VBlank. It hands each finished scanline to a `VideoSink`
-  (`line(y, &[u16; 160])`) and batches of stereo `i16` samples to an `AudioSink`. The core holds no
-  framebuffer: a host that needs one builds it in its sink, and the handheld streams lines straight to
-  the LCD.
-- A frame can be run without rendering via `skip_frame`. Timing and interrupts stay exact and no pixel work
+- `GameBoy::new(rom, ram, sample_rate)` fixes the audio sample rate at construction, clamped to `gb_core::audio::MIN_SAMPLE_RATE..=MAX_SAMPLE_RATE` (8 000–192 000 Hz).
+- `run_frame(&mut video, &mut audio)` emulates until the next VBlank. It hands each finished scanline to a `VideoSink`
+  (`line(y, &[u16; 160])`) and batches of stereo `i16` samples to an `AudioSink` (`samples(&[[i16; 2]])`). `NullAudio`
+  drops samples. The core holds no framebuffer: a host that needs one builds it in its sink, and the handheld
+  streams lines straight to the LCD.
+- A frame can be run without rendering via `skip_frame(&mut audio)`. Timing and interrupts stay exact and no pixel work
   is done. This is how a slow host skips frames. With the LCD off, `run_frame` (and `skip_frame`) returns
   after one frame's worth of T-cycles (70 224).
-- `step` runs one instruction and is what the debugger uses.
-- The sample rate is an integer fixed at construction.
+- `step` runs one instruction and is what the debugger uses; samples produced by plain `step` calls stay in the core's
+  fixed 512-frame buffer and are handed over at the next frame call (dropped if it fills).
 
 ### Timing
 
@@ -63,7 +64,7 @@ different target with different profiles. It depends on `gb-core` by path.
 - The PPU keeps mode timing, LY and STAT interrupts exact to the dot, and draws a whole scanline at once
   when mode 3 ends. A pixel-FIFO renderer can later replace the scanline renderer inside `ppu` without
   touching any other module.
-- The APU is not ticked. It catches up when one of its registers is accessed and at the end of a frame.
+- The APU catches up on its register accesses, before every frame-sequencer step (the timer's DIV bit-12 falling edge, also on DIV writes), after every CPU step inside `run_frame`/`skip_frame`, and at the end of a frame. Channels are clocked only while NR52 power is on, and the core starts in the DMG post-boot APU state.
 - A halted CPU performs the opcode read every M-cycle, so leaving HALT costs no extra cycle; with IME=1 the
   interrupt dispatch starts right after it (checked by the mooneye `halt_ime0_nointr_timing`,
   `halt_ime1_timing2-GS` and `di_timing-GS` ROMs).
@@ -98,7 +99,7 @@ unsupported mapper, or a RAM buffer smaller than the header asks for is rejected
 
 | Host | Stack |
 | --- | --- |
-| Desktop | eframe/egui 0.38 for the window, the picture and the debugger; cpal 0.18 for audio; gilrs 0.11 for gamepads; rfd for file dialogs. Emulation runs on its own thread and is paced by the fill level of the audio buffer (until the APU exists in M6, it is paced by the wall clock, one frame per 70 224 T-cycles). |
+| Desktop | eframe/egui 0.38 for the window, the picture and the debugger; cpal 0.18 for audio; gilrs 0.11 for gamepads; rfd for file dialogs. Emulation runs on its own thread; frames are spaced by the wall clock and the fill level of the audio ring (cpal 0.18 + rtrb) corrects the drift: above the target it waits, below half the target it skips the sleep; without a usable audio device, or after the stream stalls for 1 s or fails, it falls back to wall-clock pacing alone. |
 | Browser | wasm-bindgen 0.2 built with wasm-pack 0.15, exporting one class. A TypeScript and Vite page draws to a 2D canvas, plays audio through an AudioWorklet, reads the Gamepad API and keeps saves in IndexedDB. No egui in the browser bundle. |
 | Handheld | Embassy (embassy-rp 0.10 or embassy-stm32 0.6), embedded-hal 1.0, defmt and probe-rs. One core emulates; the other pushes lines to the LCD by DMA and feeds an I2S DAC. embedded-sdmmc reads ROMs and saves from an SD card; a ROM is copied to flash and executed in place. embedded-graphics draws the menu. |
 

@@ -1,5 +1,6 @@
 use core::ops::{Deref, DerefMut};
 
+use crate::apu::Apu;
 use crate::cartridge::{Cartridge, RAM_END, RAM_START, ROM_END};
 use crate::cpu::Bus;
 use crate::dma::Dma;
@@ -34,6 +35,8 @@ const TIMER_TIMA: u16 = 0xFF05;
 const TIMER_TMA: u16 = 0xFF06;
 const TIMER_TAC: u16 = 0xFF07;
 const REG_IF: u16 = 0xFF0F;
+const APU_START: u16 = 0xFF10;
+const APU_END: u16 = 0xFF3F;
 const PPU_START: u16 = 0xFF40;
 const DMA_REG: u16 = 0xFF46;
 const PPU_END: u16 = 0xFF4B;
@@ -49,13 +52,14 @@ pub(crate) struct SystemBus<R, S> {
     timer: Timer,
     serial: Serial,
     ppu: Ppu,
+    apu: Apu,
     dma: Dma,
     joypad: Joypad,
     t_cycles: u64,
 }
 
 impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
-    pub(crate) fn new(cartridge: Cartridge<R, S>) -> SystemBus<R, S> {
+    pub(crate) fn new(cartridge: Cartridge<R, S>, sample_rate: u32) -> SystemBus<R, S> {
         SystemBus {
             cartridge,
             wram: [0; WRAM_SIZE],
@@ -64,10 +68,19 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
             timer: Timer::new_dmg(),
             serial: Serial::new(),
             ppu: Ppu::new_dmg(),
+            apu: Apu::new_dmg(sample_rate),
             dma: Dma::new(),
             joypad: Joypad::new_dmg(),
             t_cycles: 0,
         }
+    }
+
+    pub(crate) fn advance_apu(&mut self) {
+        self.apu.advance_to(self.t_cycles);
+    }
+
+    pub(crate) fn take_audio_samples(&mut self) -> &[[i16; 2]] {
+        self.apu.take_samples()
     }
 
     pub(crate) fn t_cycles(&self) -> u64 {
@@ -119,8 +132,12 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
             self.ppu.write_oam_dma(u16::from(index), byte);
         }
         self.t_cycles = self.t_cycles.wrapping_add(u64::from(T_CYCLES_PER_M_CYCLE));
-        if self.timer.tick() {
+        let timer_events = self.timer.tick();
+        if timer_events.timer_interrupt {
             self.interrupts.request(Interrupt::TIMER);
+        }
+        if timer_events.div_apu {
+            self.apu.step_frame_sequencer(self.t_cycles);
         }
         if self.serial.tick(T_CYCLES_PER_M_CYCLE) {
             self.interrupts.request(Interrupt::SERIAL);
@@ -159,6 +176,7 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> Bus for SystemBus<R, S
             TIMER_TMA => self.timer.read_tma(),
             TIMER_TAC => self.timer.read_tac(),
             REG_IF => self.interrupts.read_if(),
+            APU_START..=APU_END => self.apu.read(address, self.t_cycles),
             DMA_REG => self.dma.read(),
             PPU_START..=PPU_END => self.ppu.read_register(address),
             HRAM_START..=HRAM_END => self.hram[usize::from(address - HRAM_START)],
@@ -187,11 +205,16 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> Bus for SystemBus<R, S
             }
             SERIAL_SB => self.serial.write_sb(value),
             SERIAL_SC => self.serial.write_sc(value),
-            TIMER_DIV => self.timer.write_div(),
+            TIMER_DIV => {
+                if self.timer.write_div() {
+                    self.apu.step_frame_sequencer(self.t_cycles);
+                }
+            }
             TIMER_TIMA => self.timer.write_tima(value),
             TIMER_TMA => self.timer.write_tma(value),
             TIMER_TAC => self.timer.write_tac(value),
             REG_IF => self.interrupts.write_if(value),
+            APU_START..=APU_END => self.apu.write(address, value, self.t_cycles),
             DMA_REG => self.dma.write(value),
             PPU_START..=PPU_END => {
                 if self.ppu.write_register(address, value) {

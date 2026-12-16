@@ -1,6 +1,6 @@
 ---
 tags: [hardware, timer]
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
 # Timer
@@ -40,6 +40,11 @@ Because the edge, not the clock, drives TIMA, three things can cause an incremen
 1. The counter advancing past a falling edge (normal operation).
 2. A write to DIV: the counter becomes 0, so a signal that was 1 falls to 0.
 3. A write to TAC that disables the timer or switches to a bit that is 0 while the old one was 1.
+
+## DIV bit 12 and the APU
+
+Bit 12 of the same counter falling from 1 to 0 (every 8192 T-cycles, also when a DIV write clears the counter)
+clocks the APU frame sequencer at 512 Hz ([[APU]], [[timer module]]).
 
 ## Overflow and reload
 

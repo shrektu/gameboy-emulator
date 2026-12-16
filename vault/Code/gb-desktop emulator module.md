@@ -1,15 +1,15 @@
 ---
 tags: [code, gb-desktop, threads]
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
 # gb-desktop emulator module
 
-Part of [[Home]]; see [[gb-desktop overview]]. File: `apps/gb-desktop/src/emulator.rs` (375 lines).
+Part of [[Home]]; see [[gb-desktop overview]]. File: `apps/gb-desktop/src/emulator.rs` (534 lines).
 
 ## Responsibility
 
-Run one `GameBoy` on its own thread, pace it, hand frames to the UI and keep the battery save. Public surface:
+Run one `GameBoy` on its own thread, pace it, feed the audio ring, hand frames to the UI and keep the battery save. Public surface:
 `EmulatorHandle`, `Command`, `StartError`, `FRAME_BYTE_LEN`.
 
 ## Types
@@ -40,7 +40,15 @@ saving disabled. Builds `GameBoy`, creates the shared frame and warning, and spa
   the frame is copied into the shared buffer, `request_repaint` is called, and `maybe_save` runs.
 - Pacing: the frame's duration is `cycles_to_duration(cycles)` for the T-cycles actually run; the thread sleeps
   until the deadline, then advances the deadline by that duration. When it is more than 4 frames behind
-  (`FRAME_DURATION * MAX_FRAMES_BEHIND`) the deadline restarts from now ([[ADR-0009 Wall-clock pacing until the APU exists]]).
+  (`FRAME_DURATION * MAX_FRAMES_BEHIND`) the deadline restarts from now. That is the M5 pacing
+  ([[ADR-0009 Wall-clock pacing until the APU exists]]); since M6 it is also the base of the audio-governed
+  pacing ([[gb-desktop audio module]], [[ADR-0010 APU catch-up model and audio-governed wall-clock pacing]]).
+- Audio (M6): `start` opens `AudioOutput` before building the machine and passes its sample rate to
+  `GameBoy::new`; when no device opens, the machine uses 48,000 Hz and `NullAudio`. `run_frame` receives a
+  `RingAudioSink` that pushes into the rtrb ring. After each frame the thread resets the deadline when the queue
+  is below half of the target, otherwise sleeps to the deadline and then waits (`wait_for_audio`) while the queue
+  is above the target; a 1 second stall or a fatal stream error switches to pure wall-clock pacing. Pause and
+  stop mute the stream.
 - Saves happen on stop, on pause and every 2 s when the RAM changed.
 
 ## Tests

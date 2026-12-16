@@ -1,6 +1,6 @@
 ---
 tags: [research, toolchain, crates]
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
 # Toolchain and crates
@@ -25,7 +25,8 @@ stack for hosts that do not exist yet; only `bitflags`, `serde` and `serde_json`
 | Crate or tool | Version | Used for |
 | --- | --- | --- |
 | eframe / egui | 0.38 (in use in `gb-desktop`) | desktop window, picture, debugger |
-| cpal | 0.18.2 | desktop audio |
+| cpal | 0.18.2 (0.18 in use; needs ALSA headers on Linux) | desktop audio |
+| rtrb | 0.4 (in use) | lock-free ring buffer between the emulation thread and the audio callback |
 | gilrs | 0.11.2 (0.11 in use; needs libudev headers on Linux) | gamepads |
 | rfd | 0.18 | file dialogs (used by `gb-desktop`) |
 | wasm-bindgen | 0.2.130 | browser library |

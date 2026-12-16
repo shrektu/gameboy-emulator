@@ -1,6 +1,6 @@
 ---
 tags: [home, index]
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
 # Game Boy emulator knowledge base
@@ -9,9 +9,9 @@ Long-term memory of the project: what the real hardware does, what this code mod
 made, what the tests say, and what is still missing. Every commit updates the [[Changelog]] and the notes it
 touches (see [[Development]]). Code carries no comments, so the explanations live here and in `docs/`.
 
-Current state (2026-12-15): M0 to M3 done (M1, M2 and M3 merged as PR #1, PR #2 and PR #3); M4 (speed
-measurement) is deferred until dev boards exist; M5 (desktop app) is done on `feature/m5-desktop` (manual check passed, merge
-pending); next is M6 (APU). See [[Roadmap]].
+Current state (2026-12-16): M0 to M3 and M5 merged (PR #1, #2, #3 and #5); M4 (speed measurement) is
+deferred until dev boards exist; M6 (APU and audio) is implemented on `feature/m6-apu` and pending merge; next
+is M7 (more mappers). See [[Roadmap]].
 
 ## Project
 
@@ -30,7 +30,8 @@ pending); next is M6 (APU). See [[Roadmap]].
 - [[ADR-0006 Test ROMs downloaded never committed]] - pinned downloads with a checksum.
 - [[ADR-0007 Post-boot state instead of a boot ROM]] - registers start as after the boot ROM.
 - [[ADR-0008 HALT exit without an extra fetch cycle]] - why a halted CPU reads the opcode every M-cycle.
-- [[ADR-0009 Wall-clock pacing until the APU exists]] - how the desktop app is paced in M5.
+- [[ADR-0009 Wall-clock pacing until the APU exists]] - how the desktop app was paced in M5 (pacing superseded in M6).
+- [[ADR-0010 APU catch-up model and audio-governed wall-clock pacing]] - the APU model and the desktop audio pacing.
 
 ## Hardware reference (as this project models it)
 
@@ -41,6 +42,7 @@ pending); next is M6 (APU). See [[Roadmap]].
 - [[MBC1]] - the mapper: registers, banking modes, wrapping.
 - [[Timer]] - the 16-bit counter, DIV, TIMA, falling-edge rule, the reload cycle.
 - [[Serial port]] - SB and SC, the transfer as modelled, how test ROMs print.
+- [[APU]] - registers, frame sequencer, channels, DMG quirks, mixing.
 - [[OAM DMA]] - the transfer timeline, OAM blocking, sources, FF46.
 - [[Joypad]] - P1, buttons, the line-edge JOYPAD interrupt.
 - [[PPU timing]] - modes and dot counts, STAT line, LY quirks, LCD on and off, access blocking, mode-3 length.
@@ -57,6 +59,8 @@ pending); next is M6 (APU). See [[Roadmap]].
 - [[serial module]] - `Serial`.
 - [[ppu module]] - `ppu/mod.rs` state machine and `ppu/render.rs` renderer.
 - [[video module]] - public `Pixel`, shades, conversions and `VideoSink`.
+- [[apu module]] - four channels, envelope, length, mixer, catch-up.
+- [[audio module]] - public `AudioSink`, `NullAudio`, sample-rate limits.
 - [[interrupts module]] - `InterruptController`.
 - [[dma module]] - `Dma` state machine for OAM DMA.
 - [[joypad module]] - `Joypad` and the public `Buttons`.
@@ -68,6 +72,7 @@ pending); next is M6 (APU). See [[Roadmap]].
 - [[gb-desktop emulator module]] - emulation thread, `EmulatorHandle`, wall-clock pacing.
 - [[gb-desktop input module]] - keyboard and gamepad bindings.
 - [[gb-desktop battery module]] - `.sav` load and store.
+- [[gb-desktop audio module]] - cpal output, ring buffer, audio-queue pacing.
 
 ## Testing
 

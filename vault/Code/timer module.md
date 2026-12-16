@@ -1,11 +1,11 @@
 ---
 tags: [code, timer]
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
 # timer module
 
-Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/timer.rs` (117 lines). Hardware:
+Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/timer.rs` (134 lines). Hardware:
 [[Timer]].
 
 ## Responsibility
@@ -21,7 +21,7 @@ pub(crate) struct Timer {
 }
 ```
 
-Methods: `new_dmg()` (counter 0xABCC), `tick() -> bool`, `read_div`, `write_div`, `read_tima`,
+Methods: `new_dmg()` (counter 0xABCC), `tick() -> TimerEvents`, `read_div`, `write_div() -> bool`, `read_tima`,
 `write_tima`, `read_tma`, `write_tma`, `read_tac` (OR 0xF8), `write_tac` (mask 0x07), private `timer_signal`,
 `increment_on_falling_edge(prev_signal)` and `increment_tima`.
 
@@ -29,15 +29,17 @@ Methods: `new_dmg()` (counter 0xABCC), `tick() -> bool`, `read_div`, `write_div`
 
 - `tick` runs once per M-cycle. It moves `reload_pending` into `reloaded_this_cycle`, samples the signal, adds
   4 to the counter (`T_CYCLES_PER_M_CYCLE`), and then either loads TMA into TIMA (when this is the reload
-  cycle) or takes a falling-edge increment. It returns `reloaded_this_cycle`, which the bus turns into the
-  TIMER interrupt request in that same cycle.
+  cycle) or takes a falling-edge increment. It returns `TimerEvents { timer_interrupt, div_apu }`: `timer_interrupt` is `reloaded_this_cycle`, which the
+  bus turns into the TIMER interrupt request in that same cycle; `div_apu` is true when counter bit 12
+  (`BIT_12`) fell during the tick, which clocks the APU frame sequencer ([[APU]]).
 - `timer_signal` is false when TAC bit 2 is clear; otherwise the counter bit chosen by TAC bits 1-0 (9, 3, 5, 7).
 - `increment_on_falling_edge(prev)` increments TIMA when the signal fell since `prev`; it is shared by `tick`,
   `write_div` and `write_tac` (simplification pass).
 - `increment_tima` on overflow sets TIMA to 0 and `reload_pending`; otherwise it increments.
 - `write_tima` is ignored in the reload cycle and otherwise stores the value and clears `reload_pending`
   (cancelling a pending reload); `write_tma` stores the value and, in the reload cycle, also writes TIMA.
-- `write_div` zeroes the counter; `write_tac` stores the new TAC; both then call the edge helper.
+- `write_div` zeroes the counter and returns true when that produced a bit-12 falling edge (the bus then steps
+  the frame sequencer); `write_tac` stores the new TAC; both then call the edge helper.
 
 Rules and sources: [[Timer]].
 

@@ -1,11 +1,11 @@
 ---
 tags: [code, bus]
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
 # bus module
 
-Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/bus.rs` (218 lines). Hardware:
+Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/bus.rs` (241 lines). Hardware:
 [[Memory map]].
 
 ## Responsibility
@@ -25,6 +25,7 @@ pub(crate) struct SystemBus<R, S> {
     serial: Serial,
     ppu: Ppu,
     dma: Dma,
+    apu: Apu,
     joypad: Joypad,
     t_cycles: u64,
 }
@@ -40,13 +41,17 @@ a line fell), and the private `read_dma_source` and `tick_m_cycle`.
   constants are local to `bus.rs`.
 - `tick_m_cycle` first asks `dma.next_transfer()`; when a byte is due it reads the source with `read_dma_source`
   and writes it into OAM through `ppu.write_oam_dma` (never blocked by the PPU). Then it adds 4 to `t_cycles`
-  (wrapping) and calls `timer.tick()` (TIMER interrupt in the reload cycle), `serial.tick(4)` (SERIAL on
+  (wrapping) and calls `timer.tick()`, which returns `TimerEvents { timer_interrupt, div_apu }` (TIMER interrupt in the reload
+  cycle; `div_apu` calls `apu.step_frame_sequencer(t_cycles)`), `serial.tick(4)` (SERIAL on
   transfer end) and `ppu.tick(4)`, which returns `PpuEvents`: `vblank` becomes a VBLANK request and `stat` a
   STAT request on the controller. The order is DMA, timer, serial, PPU.
 - A write in the PPU register range (0xFF40-0xFF4B, except 0xFF46) calls `ppu.write_register`, which returns
   true when the write itself raised a STAT interrupt (STAT, LYC and LCDC writes); the bus requests STAT then.
 - `read_dma_source` reads VRAM through `ppu.read_vram_dma`, i.e. raw, without mode blocking (a Codex review
   finding: DMA from VRAM in mode 3).
+- APU registers 0xFF10-0xFF3F (`APU_START..=APU_END`) go to `Apu::read` and `Apu::write` with the current T-cycle
+  count; a DIV write that returns true (a DIV-bit-12 falling edge) also steps the frame sequencer
+  ([[apu module]]). `advance_apu()` and `take_audio_samples()` forward to the APU for the machine.
 - Host plumbing for the machine: `set_ppu_render_enabled`, `is_lcd_on`, `take_frame_finished` and
   `take_ready_line` forward to the PPU ([[machine module]]).
 - `read_dma_source` maps source addresses: cartridge for ROM and cartridge RAM, VRAM, WRAM, and everything from

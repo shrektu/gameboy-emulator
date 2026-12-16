@@ -1,11 +1,12 @@
 ---
 tags: [adr, decision, pacing, desktop]
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
 # ADR-0009 Wall-clock pacing until the APU exists
 
-Status: accepted, approved by Sebastian on 2026-12-15. Part of [[Home]]. Related: [[gb-desktop overview]],
+Status: accepted, approved by Sebastian on 2026-12-15; superseded in M6 by [[ADR-0010 APU catch-up model and audio-governed wall-clock pacing]]
+(the wall-clock deadline remains the base of the pacing, the audio queue now governs it). Part of [[Home]]. Related: [[gb-desktop overview]],
 [[gb-desktop emulator module]], [[Roadmap]] (M5, M6), `docs/ARCHITECTURE.md`.
 
 ## Context

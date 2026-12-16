@@ -1,6 +1,6 @@
 ---
 tags: [testing, results]
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
 # Test results
@@ -29,7 +29,8 @@ vault. M1, M2 and M3 are merged (PR #1, #2, #3).
 | `skip_frame` test | Pass | 60 skipped frames then a rendered frame equals the dmg-acid2 reference |
 | mooneye `oam_dma/sources-GS` | Not targeted | needs MBC5, moved to M7 |
 | mooneye `boot_div-*`, `boot_hwio-*`, `boot_regs` for dmg0, mgb, sgb | Not targeted | APU register reads (M6) or other models; the core models the DMG ABC post-boot state |
-| blargg dmg_sound | Not run | M6 |
+| blargg dmg_sound | Pass | 12 of 12 (`01-registers` to `12-wave write while on`) through the cartridge-RAM result runner (new in M6) |
+| audio tests (`tests/audio.rs`) | Pass | silence exactly zero, about 803 samples per frame at 48 kHz, DAC decay (new in M6) |
 | cgb-acid2 | Not run | M11 |
 
 Quality gates for M3: aislop 100/100, dupehound 0.0 percent duplicates. The suite runtime after M3 was not
@@ -55,6 +56,13 @@ emulation thread writing the `.sav` of a generated MBC1 + RAM + battery ROM on s
 coordinator on `feature/m5-desktop` (2026-12-15). The window is not tested automatically. Manual check passed
 on 2026-12-15: Sebastian ran `cargo run -p gb-desktop -- .../dmg-acid2.gb` and the window showed the correct
 dmg-acid2 picture (the "Hello World!" face). Gates: aislop 100/100, dupehound 0 percent. The core suites are unchanged.
+
+## M6 (APU and desktop audio)
+
+As reported for `feature/m6-apu` (2026-12-16; the tests were not re-run while updating this vault): blargg
+`dmg_sound` 01-12 and `tests/audio.rs` pass. The desktop audio path (cpal output, ring, pacing governor) has no
+automatic test and no manual listening result is recorded; the previous manual check covered only the picture.
+Review: 13 Codex rounds.
 
 ## Speed measurement
 
@@ -86,3 +94,4 @@ works as a whole, see [[Development]]).
 - 2026-12-15: M2 suites added (blargg `instr_timing`, `mem_timing`, mooneye timer, interrupt and OAM DMA ROMs, joypad tests); all pass; suite runtime about 4 s.
 - 2026-12-15: M3 suites added (mooneye `ppu` suite, `di_timing-GS`, `halt_ime1_timing2-GS`, screenshot tests); all required ones pass.
 - 2026-12-15: M5 added two `gb-desktop` unit tests; manual check of the app passed (dmg-acid2 picture correct).
+- 2026-12-16: M6 added blargg `dmg_sound` 01-12 and `tests/audio.rs`; all pass.

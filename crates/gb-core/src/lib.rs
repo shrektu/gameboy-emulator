@@ -1,5 +1,7 @@
 #![cfg_attr(not(test), no_std)]
 
+mod apu;
+pub mod audio;
 mod bus;
 mod cartridge;
 mod cpu;
