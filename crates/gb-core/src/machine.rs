@@ -2,7 +2,7 @@ use core::ops::{Deref, DerefMut};
 
 use crate::audio::AudioSink;
 use crate::bus::SystemBus;
-use crate::cartridge::{Cartridge, CartridgeError};
+use crate::cartridge::{Cartridge, CartridgeError, RtcState};
 use crate::cpu::Cpu;
 use crate::cpu::registers::Flags;
 use crate::joypad::Buttons;
@@ -101,5 +101,17 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
 
     pub fn set_buttons(&mut self, pressed: Buttons) {
         self.bus.set_buttons(pressed);
+    }
+
+    pub fn rtc(&self) -> Option<RtcState> {
+        self.bus.rtc()
+    }
+
+    pub fn set_rtc(&mut self, state: RtcState) {
+        self.bus.set_rtc(state);
+    }
+
+    pub fn advance_rtc(&mut self, seconds: u64) {
+        self.bus.advance_rtc(seconds);
     }
 }

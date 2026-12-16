@@ -14,6 +14,6 @@ mod serial;
 mod timer;
 pub mod video;
 
-pub use cartridge::{CartridgeError, CartridgeHeader};
+pub use cartridge::{CartridgeError, CartridgeHeader, RTC_REGISTER_COUNT, RtcState};
 pub use joypad::Buttons;
 pub use machine::GameBoy;

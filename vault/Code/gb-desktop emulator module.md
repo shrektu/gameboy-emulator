@@ -34,7 +34,8 @@ saving disabled. Builds `GameBoy`, creates the shared frame and warning, and spa
 ## run_loop
 
 - Constants: `T_CYCLES_PER_FRAME` 70,224, `CPU_CLOCK_HZ` 4,194,304, `MAX_FRAMES_BEHIND` 4.
-- Each pass drains pending commands. `SetPaused(true)` saves the battery; `Stop` saves and returns. While paused
+- Each pass drains pending commands. `SetPaused(true)` saves the battery only on the running-to-paused transition (a repeated pause request while
+  already paused saves nothing); `Stop` saves and returns. While paused
   the thread blocks on `recv` and resets the deadline on resume.
 - A running pass calls `gb.run_frame(&mut sink)`; if no line was delivered (LCD off) the frame is filled white;
   the frame is copied into the shared buffer, `request_repaint` is called, and `maybe_save` runs.
@@ -49,9 +50,26 @@ saving disabled. Builds `GameBoy`, creates the shared frame and warning, and spa
   is below half of the target, otherwise sleeps to the deadline and then waits (`wait_for_audio`) while the queue
   is above the target; a 1 second stall or a fatal stream error switches to pure wall-clock pacing. Pause and
   stop mute the stream.
-- Saves happen on stop, on pause and every 2 s when the RAM changed.
+- Saves happen on stop, on the running-to-paused transition and every 2 s when the RAM changed.
+- RTC (M7): `BatteryState` gained `last_rtc_save`; `maybe_save(gb)` also saves when `RTC_SAVE_INTERVAL` (60 s) has
+  passed since the last clock save and the cartridge has a clock (`save_if_dirty(ram, rtc, force_rtc)`); stop and
+  the running-to-paused transition force a save (`force_rtc = true`); a repeated pause request while already paused
+  saves nothing, since it would write the pause-start clock registers with a fresh timestamp. The save goes through `battery::store_with_rtc` with the current Unix
+  timestamp.
+- RTC on load: `start` loads the footer (`LoadedRtc`), calls `gb.set_rtc(state)` and then
+  `gb.advance_rtc(now - timestamp)` with a saturating subtraction, so a save from the future or an unreadable clock
+  adds nothing ([[RTC]]).
+- `PauseState { paused_at, rtc_remainder }` replaces the plain `paused` flag. While paused the emulated clock does
+  not run, so on resume (and on stop) `advance_rtc` adds the real time spent paused as whole seconds, carrying the
+  sub-second remainder to the next time, unless the cartridge has no clock or the clock is halted (the remainder
+  is then dropped).
 
 ## Tests
+
+`mbc3_rtc_save_roundtrip_advances_elapsed_time`: writes a `.sav` for a generated MBC3 + timer + RAM + battery ROM
+with a known clock and a timestamp 3,605 s in the past, starts the handle, waits for the first frame, stops, loads
+the `.sav` again and checks that the saved clock advanced by the elapsed 3,605 s (tolerance 30 s; helper
+`rtc_total_seconds`).
 
 `emulator_thread_writes_battery_save_on_stop`: builds an MBC1 + RAM + battery ROM (a tiny program that enables
 RAM and stores 0x42 and 0xBE at 0xA000 and 0xA001, then loops), starts the handle without a UI context, waits for

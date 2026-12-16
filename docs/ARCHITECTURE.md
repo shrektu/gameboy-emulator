@@ -56,6 +56,7 @@ different target with different profiles. It depends on `gb-core` by path.
   after one frame's worth of T-cycles (70 224).
 - `step` runs one instruction and is what the debugger uses; samples produced by plain `step` calls stay in the core's
   fixed 512-frame buffer and are handed over at the next frame call (dropped if it fills).
+- Cartridge clock: `rtc() -> Option<RtcState>`, `set_rtc(RtcState)` and `advance_rtc(seconds)`; `RtcState` holds the current and latched registers and the sub-second counter (`registers` / `from_registers` convert to the five RTC registers). The clock runs on emulated time: the bus ticks the cartridge every M-cycle and the RTC counts 32 768 Hz (one step per 128 T-cycles). Wall-clock time that passes while the emulator is not running (closed, paused) is the host's job via `advance_rtc`; the core never reads a clock.
 
 ### Timing
 
@@ -99,7 +100,7 @@ unsupported mapper, or a RAM buffer smaller than the header asks for is rejected
 
 | Host | Stack |
 | --- | --- |
-| Desktop | eframe/egui 0.38 for the window, the picture and the debugger; cpal 0.18 for audio; gilrs 0.11 for gamepads; rfd for file dialogs. Emulation runs on its own thread; frames are spaced by the wall clock and the fill level of the audio ring (cpal 0.18 + rtrb) corrects the drift: above the target it waits, below half the target it skips the sleep; without a usable audio device, or after the stream stalls for 1 s or fails, it falls back to wall-clock pacing alone. |
+| Desktop | eframe/egui 0.38 for the window, the picture and the debugger; cpal 0.18 for audio; gilrs 0.11 for gamepads; rfd for file dialogs. Emulation runs on its own thread; frames are spaced by the wall clock and the fill level of the audio ring (cpal 0.18 + rtrb) corrects the drift: above the target it waits, below half the target it skips the sleep; without a usable audio device, or after the stream stalls for 1 s or fails, it falls back to wall-clock pacing alone. For an RTC cartridge, `.sav` stores RAM followed by the 48-byte BGB/VBA-M footer (5 current + 5 latched registers as u32 LE, then a u64 Unix timestamp; the 44-byte form with a u32 timestamp is also read). On load the clock is advanced by the time since the timestamp; the clock is saved every 60 s, and on pause and exit, and time spent paused is added on resume unless the game halted it. |
 | Browser | wasm-bindgen 0.2 built with wasm-pack 0.15, exporting one class. A TypeScript and Vite page draws to a 2D canvas, plays audio through an AudioWorklet, reads the Gamepad API and keeps saves in IndexedDB. No egui in the browser bundle. |
 | Handheld | Embassy (embassy-rp 0.10 or embassy-stm32 0.6), embedded-hal 1.0, defmt and probe-rs. One core emulates; the other pushes lines to the LCD by DMA and feeds an I2S DAC. embedded-sdmmc reads ROMs and saves from an SD card; a ROM is copied to flash and executed in place. embedded-graphics draws the menu. |
 
@@ -122,5 +123,5 @@ unsupported mapper, or a RAM buffer smaller than the header asks for is rejected
   what keep the core portable.
 - No comments in code. Register addresses, bit masks and timing constants are named constants; register
   layouts are `bitflags` types or enums.
-- A new mapper is one module in `cartridge` and one enum variant. A new host is one crate under `apps/`
+- A new mapper is one module in `cartridge` implementing the `Mbc` trait from `banking.rs`, one `Mapper` variant (`Mapper::for_header`), and one row in the header's `MapperLimits` table. A new host is one crate under `apps/`
   or `firmware/boards/`. A new console model is one `Model` variant and one cargo feature.

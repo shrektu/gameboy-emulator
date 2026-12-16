@@ -1,12 +1,12 @@
 ---
 tags: [hardware, dma, oam]
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
 # OAM DMA
 
 Part of [[Home]]. Reference for the OAM DMA transfer as the core models it (milestone M2). Code:
-[[dma module]] (`dma.rs`) driven by [[bus module]]. Behaviour checked with the five mooneye OAM DMA ROMs
+[[dma module]] (`dma.rs`) driven by [[bus module]]. Behaviour checked with the six mooneye OAM DMA ROMs (five since M2 plus `oam_dma/sources-GS` since M7)
 ([[Test results]]), the primary source; cross-checked against mooneye-gb as a behaviour reference only, no code
 taken ([[Licence hygiene]]).
 
@@ -30,7 +30,7 @@ byte 0 in the tick of M-cycle N+3 and byte 159 in N+162, and OAM is blocked for 
 
 - Reads of 0xFE00-0xFE9F return 0xFF (open bus); writes to it are ignored.
 - Only OAM is blocked. The CPU can still read ROM, WRAM and HRAM; the bus conflict a real DMG has on the
-  external bus is not modelled. The five mooneye OAM DMA ROMs pass with this model.
+  external bus is not modelled. The six mooneye OAM DMA ROMs pass with this model.
 
 ## Sources
 
@@ -46,7 +46,7 @@ byte 0 in the tick of M-cycle N+3 and byte 159 in N+162, and OAM is blocked for 
 ## Not modelled
 
 - Bus conflicts and CPU access restrictions outside OAM during the transfer.
-- `oam_dma/sources-GS` needs MBC5 and moved to M7 ([[Roadmap]]).
+- `oam_dma/sources-GS` needs MBC5; it moved to M7, is in the `oam_dma` test since then and passes ([[Roadmap]]).
 - Interaction with the PPU: the transfer's OAM writes and VRAM reads bypass the PPU's mode blocking (`write_oam_dma`,
   `read_vram_dma`), and a transfer overlapping mode 2 uses an end-of-scan OAM snapshot ([[PPU timing]], [[ppu module]]).
 - Open question: behaviour of DMA from source pages 0xFE and 0xFF on real hardware; the core uses the WRAM mirror.

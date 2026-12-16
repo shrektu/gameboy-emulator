@@ -1,6 +1,6 @@
 ---
 tags: [hardware, cartridge, header]
-updated: 2026-12-14
+updated: 2026-12-16
 ---
 
 # Cartridge header
@@ -61,36 +61,56 @@ For types with RAM, any other code is `UnsupportedRamSize(code)`; for types 0x00
 
 ## Limits per cartridge type
 
-Applied in `CartridgeHeader::parse` after the type is known (added in M1 review):
+Applied in `CartridgeHeader::parse` after the type is known, through the `MapperLimits::for_type` table (a maximum
+ROM size code and a `RamRule` per type; M7 turned the earlier per-type `match` into this table):
 
-| Cartridge types | Largest ROM size code | RAM size code |
+| Cartridge types | Largest ROM size code | RAM size |
 | --- | --- | --- |
-| ROM only 0x00 | 0 (32 KiB) | ignored, RAM size is 0 |
-| MBC1 0x01 (no RAM) | 6 (2 MiB) | ignored, RAM size is 0 |
-| ROM + RAM 0x08, 0x09 | 0 (32 KiB) | up to 2 (8 KiB) |
-| MBC1 + RAM 0x02, 0x03 | 6 (2 MiB) | up to 3 (32 KiB) |
+| ROM only 0x00 | 0 (32 KiB) | none; the RAM code is ignored |
+| MBC1 0x01 | 6 (2 MiB) | none; the RAM code is ignored |
+| ROM + RAM 0x08, 0x09 | 0 (32 KiB) | codes 0 to 2 (up to 8 KiB) |
+| MBC1 + RAM 0x02, 0x03 | 6 (2 MiB) | codes 0 to 3 (up to 32 KiB) |
+| MBC2 0x05, 0x06 | 3 (256 KiB) | code must be 0; RAM is always 512 bytes (built in) |
+| MBC3 0x0F (timer), 0x11 | 7 (4 MiB) | none; the RAM code is ignored |
+| MBC3 + RAM 0x10, 0x12, 0x13 | 7 (4 MiB) | codes 0 to 3 and 5 (up to 64 KiB); code 4 rejected |
+| MBC5 0x19, MBC5 rumble 0x1C | 8 (8 MiB) | none; the RAM code is ignored |
+| MBC5 + RAM 0x1A, 0x1B | 8 (8 MiB) | codes 0 to 5 (up to 128 KiB) |
+| MBC5 rumble + RAM 0x1D, 0x1E | 8 (8 MiB) | every code except 4 (so up to 64 KiB) |
 
-Types 0x00 and 0x01 have no RAM chip, so whatever the header RAM size code says is ignored and the RAM size is
-0. This is lenient on purpose (round 5 of the review): such ROMs are not rejected; reads of 0xA000-0xBFFF give
-0xFF and writes are lost. For the other types a code above the limit gives `UnsupportedRomSize(code)` or
-`UnsupportedRamSize(code)`. Consequently ROM size codes 7 and 8 and RAM size codes 4 (128 KiB) and 5 (64 KiB)
-are rejected for every type accepted today and become reachable only with later mappers (M7). The file may be
-longer than the declared size; the extra bytes are ignored (open question: whether longer files should be
-rejected).
+Types whose name has no RAM have no RAM chip, so whatever the header RAM size code says is ignored and the RAM
+size is 0 (lenient on purpose: such ROMs are not rejected; reads of 0xA000-0xBFFF give 0xFF and writes are lost).
+For the other types a code above the limit gives `UnsupportedRomSize(code)` or `UnsupportedRamSize(code)`. The
+file may be longer than the declared size; the extra bytes are ignored (open question: whether longer files should
+be rejected).
 
 ## Cartridge types accepted
 
-| Code | Type | Mapper in the core |
-| --- | --- | --- |
-| 0x00 | ROM only | RomOnly |
-| 0x01 | MBC1 | Mbc1 |
-| 0x02 | MBC1 + RAM | Mbc1 |
-| 0x03 | MBC1 + RAM + battery | Mbc1 |
-| 0x08 | ROM + RAM | RomOnly (RAM mapped at 0xA000, mirrored by size) |
-| 0x09 | ROM + RAM + battery | RomOnly |
+| Code | Type | Mapper in the core | Note |
+| --- | --- | --- | --- |
+| 0x00 | ROM only | `RomOnly` | |
+| 0x01 | MBC1 | `Mbc1` ([[MBC1]]) | |
+| 0x02 | MBC1 + RAM | `Mbc1` | |
+| 0x03 | MBC1 + RAM + battery | `Mbc1` | battery |
+| 0x05 | MBC2 | `Mbc2` ([[MBC2]]) | |
+| 0x06 | MBC2 + battery | `Mbc2` | battery |
+| 0x08 | ROM + RAM | `RomOnly` (RAM mapped at 0xA000, mirrored by size) | |
+| 0x09 | ROM + RAM + battery | `RomOnly` | battery |
+| 0x0F | MBC3 + timer + battery | `Mbc3` ([[MBC3]]) | battery, RTC |
+| 0x10 | MBC3 + timer + RAM + battery | `Mbc3` | battery, RTC |
+| 0x11 | MBC3 | `Mbc3` | |
+| 0x12 | MBC3 + RAM | `Mbc3` | |
+| 0x13 | MBC3 + RAM + battery | `Mbc3` | battery |
+| 0x19 | MBC5 | `Mbc5` ([[MBC5]]) | |
+| 0x1A | MBC5 + RAM | `Mbc5` | |
+| 0x1B | MBC5 + RAM + battery | `Mbc5` | battery |
+| 0x1C | MBC5 + rumble | `Mbc5` (rumble masks) | |
+| 0x1D | MBC5 + rumble + RAM | `Mbc5` | |
+| 0x1E | MBC5 + rumble + RAM + battery | `Mbc5` | battery |
 
-Every other code is `UnsupportedMapper(code)`; MBC2, MBC3, MBC5 follow at M7 ([[Roadmap]]). `has_battery` is
-true for types 0x03 and 0x09; the host decides how to persist `cartridge_ram()`.
+Every other code is `UnsupportedMapper(code)`. `has_battery` is true for types 0x03, 0x06, 0x09, 0x0F, 0x10, 0x13,
+0x1B and 0x1E; `has_rtc` (public, new in M7) for 0x0F and 0x10. The host decides how to persist `cartridge_ram()` and
+the clock ([[ADR-0011 RTC on emulated time and BGB footer saves]]). MBC6, MBC7, HuC and other special mappers are not
+supported.
 
 ## Not parsed
 

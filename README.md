@@ -4,7 +4,7 @@ A Game Boy emulator written in Rust around one portable core: the same `no_std` 
 desktop, in the browser (WebAssembly) and on a handheld built on a microcontroller (RP2350 first,
 STM32H7 second).
 
-Status: M6. The DMG core passes dmg-acid2, the blargg screenshot, timing and `dmg_sound` ROMs and the mooneye timer, interrupt, DMA and PPU tests, and runs in the desktop app (`apps/gb-desktop`) with sound, keyboard, gamepad and battery saves.
+Status: M7. The DMG core passes dmg-acid2, the blargg screenshot, timing and `dmg_sound` ROMs, the mooneye timer, interrupt, DMA, PPU and MBC1/MBC2/MBC5 tests, `mbc3-tester` and `rtc3test`, and runs MBC1, MBC2, MBC3 (with RTC) and MBC5 cartridges in the desktop app (`apps/gb-desktop`) with sound, keyboard, gamepad and battery saves.
 
 ## Layout
 
@@ -49,7 +49,7 @@ cargo run --release -p gb-desktop -- path/to/rom.gb
 - [ ] M4: speed measurement of the headless core on RP2350 and RP2040 dev boards; picks the handheld MCU
 - [x] M5: desktop app with video, input and battery saves
 - [x] M6: APU and audio-paced timing; passes blargg `dmg_sound`
-- [ ] M7: MBC2, MBC3 with RTC, MBC5
+- [x] M7: MBC2, MBC3 with RTC, MBC5
 - [ ] M8: browser build
 - [ ] M9: debugger in the desktop app
 - [ ] M10: handheld firmware on a dev board with LCD, I2S audio, SD card and ROM menu

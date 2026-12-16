@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 use gb_core::audio::{AudioSink, NullAudio};
 use gb_core::video::{DMG_SHADES, Pixel, SCREEN_HEIGHT, SCREEN_WIDTH, VideoSink, to_rgba8888};
-use gb_core::{Buttons, CartridgeError, CartridgeHeader, GameBoy};
+use gb_core::{Buttons, CartridgeError, CartridgeHeader, GameBoy, RtcState};
 use rtrb::Producer;
 
 use crate::audio::{AudioFlags, AudioOutput};
@@ -20,6 +20,7 @@ const NANOS_PER_SEC: u64 = 1_000_000_000;
 const FRAME_DURATION: Duration = cycles_to_duration(T_CYCLES_PER_FRAME);
 const MAX_FRAMES_BEHIND: u32 = 4;
 const SAVE_INTERVAL: Duration = Duration::from_secs(2);
+const RTC_SAVE_INTERVAL: Duration = Duration::from_secs(60);
 const DEFAULT_SAMPLE_RATE: u32 = 48_000;
 const PACING_TARGET_FRAMES: u64 = 3;
 const SINGLE_FRAME: u64 = 1;
@@ -98,23 +99,29 @@ struct BatteryState {
     path: PathBuf,
     last_saved: Vec<u8>,
     last_check: Instant,
+    last_rtc_save: Instant,
     warning: Arc<Mutex<Option<String>>>,
 }
 
 impl BatteryState {
-    fn maybe_save(&mut self, ram: &[u8]) {
+    fn maybe_save(&mut self, gb: &Machine) {
         if self.last_check.elapsed() < SAVE_INTERVAL {
             return;
         }
         self.last_check = Instant::now();
-        self.save_if_dirty(ram);
+        let rtc_due = self.last_rtc_save.elapsed() >= RTC_SAVE_INTERVAL;
+        self.save_if_dirty(gb.cartridge_ram(), gb.rtc(), rtc_due);
     }
 
-    fn save_if_dirty(&mut self, ram: &[u8]) {
-        if ram == self.last_saved.as_slice() {
+    fn save_if_dirty(&mut self, ram: &[u8], rtc: Option<RtcState>, force_rtc: bool) {
+        let ram_dirty = ram != self.last_saved.as_slice();
+        let rtc_due = force_rtc && rtc.is_some();
+        if !ram_dirty && !rtc_due {
             return;
         }
-        if let Err(err) = battery::store(&self.path, ram) {
+        if let Err(err) =
+            battery::store_with_rtc(&self.path, ram, rtc, battery::unix_timestamp_now())
+        {
             let msg = format!(
                 "failed to write battery save {}: {err}",
                 self.path.display()
@@ -126,6 +133,9 @@ impl BatteryState {
         *lock(&self.warning) = None;
         self.last_saved.clear();
         self.last_saved.extend_from_slice(ram);
+        if rtc.is_some() {
+            self.last_rtc_save = Instant::now();
+        }
     }
 }
 
@@ -189,14 +199,16 @@ impl EmulatorHandle {
         let save_path = battery::save_path(rom_path);
         let LoadedSave {
             data: ram,
+            rtc: loaded_rtc,
             can_save,
             warning: initial_warning,
             resolved_path,
-        } = if header.has_battery() && ram_size > 0 {
-            battery::load(&save_path, ram_size)
+        } = if header.has_battery() && (ram_size > 0 || header.has_rtc()) {
+            battery::load(&save_path, ram_size, header.has_rtc())
         } else {
             LoadedSave {
                 data: vec![0; ram_size],
+                rtc: None,
                 can_save: false,
                 warning: None,
                 resolved_path: save_path,
@@ -219,7 +231,12 @@ impl EmulatorHandle {
                 (None, None, DEFAULT_SAMPLE_RATE)
             }
         };
-        let gb = GameBoy::new(rom, ram, sample_rate).map_err(StartError::Cartridge)?;
+        let mut gb = GameBoy::new(rom, ram, sample_rate).map_err(StartError::Cartridge)?;
+        if let Some(rtc) = loaded_rtc {
+            gb.set_rtc(rtc.state);
+            let elapsed = battery::unix_timestamp_now().saturating_sub(rtc.timestamp);
+            gb.advance_rtc(elapsed);
+        }
 
         let frame = Arc::new(Mutex::new(vec![0; FRAME_BYTE_LEN]));
         let thread_frame = Arc::clone(&frame);
@@ -229,6 +246,7 @@ impl EmulatorHandle {
             path: resolved_path,
             last_saved,
             last_check: Instant::now(),
+            last_rtc_save: Instant::now(),
             warning: Arc::clone(&save_warning),
         });
 
@@ -290,7 +308,49 @@ fn frames_to_samples(sample_rate: u32, gb_frames: u64) -> usize {
 
 fn save_battery(battery: &mut Option<BatteryState>, gb: &Machine) {
     if let Some(bat) = battery.as_mut() {
-        bat.save_if_dirty(gb.cartridge_ram());
+        bat.save_if_dirty(gb.cartridge_ram(), gb.rtc(), true);
+    }
+}
+
+struct PauseState {
+    paused_at: Option<Instant>,
+    rtc_remainder: Duration,
+}
+
+impl PauseState {
+    fn new() -> Self {
+        Self {
+            paused_at: None,
+            rtc_remainder: Duration::ZERO,
+        }
+    }
+
+    fn is_paused(&self) -> bool {
+        self.paused_at.is_some()
+    }
+
+    fn set_paused(&mut self, paused: bool, gb: &mut Machine) {
+        if paused {
+            self.paused_at.get_or_insert_with(Instant::now);
+        } else {
+            self.advance_rtc(gb);
+        }
+    }
+
+    fn advance_rtc(&mut self, gb: &mut Machine) {
+        let Some(start) = self.paused_at.take() else {
+            return;
+        };
+        if gb.rtc().is_none_or(|rtc| rtc.halted) {
+            self.rtc_remainder = Duration::ZERO;
+            return;
+        }
+        let total = self.rtc_remainder + start.elapsed();
+        let whole_secs = total.as_secs();
+        self.rtc_remainder = total - Duration::from_secs(whole_secs);
+        if whole_secs > 0 {
+            gb.advance_rtc(whole_secs);
+        }
     }
 }
 
@@ -299,17 +359,18 @@ fn apply_command(
     gb: &mut Machine,
     audio: Option<&AudioState>,
     battery: &mut Option<BatteryState>,
-    paused: &mut bool,
+    pause: &mut PauseState,
     deadline: &mut Instant,
 ) -> ControlFlow<()> {
     match cmd {
         Command::SetButtons(buttons) => gb.set_buttons(buttons),
         Command::SetPaused(p) => {
-            *paused = p;
+            let was_paused = pause.is_paused();
+            pause.set_paused(p, gb);
             if let Some(a) = audio {
                 a.set_muted(p);
             }
-            if p {
+            if p && !was_paused {
                 save_battery(battery, gb);
             }
             *deadline = Instant::now() + FRAME_DURATION;
@@ -318,6 +379,7 @@ fn apply_command(
             if let Some(a) = audio {
                 a.set_muted(true);
             }
+            pause.advance_rtc(gb);
             save_battery(battery, gb);
             return ControlFlow::Break(());
         }
@@ -330,16 +392,16 @@ fn wait_for_audio(
     gb: &mut Machine,
     audio: &AudioState,
     battery: &mut Option<BatteryState>,
-    paused: &mut bool,
+    pause: &mut PauseState,
     deadline: &mut Instant,
 ) -> ControlFlow<()> {
     let mut last_queued = audio.queued_frames();
     let mut last_progress = Instant::now();
     while audio.is_active() && audio.queued_frames() > audio.target_frames() {
         while let Ok(cmd) = rx.try_recv() {
-            apply_command(cmd, gb, Some(audio), battery, paused, deadline)?;
+            apply_command(cmd, gb, Some(audio), battery, pause, deadline)?;
         }
-        if *paused {
+        if pause.is_paused() {
             break;
         }
         let queued = audio.queued_frames();
@@ -377,7 +439,7 @@ fn run_loop(
     mut audio: Option<AudioState>,
 ) {
     let mut sink = RgbaVideoSink::new();
-    let mut paused = false;
+    let mut pause = PauseState::new();
     let mut deadline = Instant::now() + FRAME_DURATION;
 
     loop {
@@ -387,7 +449,7 @@ fn run_loop(
                 &mut gb,
                 audio.as_ref(),
                 &mut battery,
-                &mut paused,
+                &mut pause,
                 &mut deadline,
             )
             .is_break()
@@ -396,14 +458,14 @@ fn run_loop(
             }
         }
 
-        if paused {
+        if pause.is_paused() {
             let cmd = rx.recv().unwrap_or(Command::Stop);
             if apply_command(
                 cmd,
                 &mut gb,
                 audio.as_ref(),
                 &mut battery,
-                &mut paused,
+                &mut pause,
                 &mut deadline,
             )
             .is_break()
@@ -426,7 +488,7 @@ fn run_loop(
             ctx.request_repaint();
         }
         if let Some(bat) = battery.as_mut() {
-            bat.maybe_save(gb.cartridge_ram());
+            bat.maybe_save(&gb);
         }
 
         let frame_time = cycles_to_duration(u64::from(cycles));
@@ -435,7 +497,7 @@ fn run_loop(
                 deadline = Instant::now() + frame_time;
             } else {
                 sleep_wall_clock(&mut deadline, frame_time);
-                if wait_for_audio(&rx, &mut gb, a, &mut battery, &mut paused, &mut deadline)
+                if wait_for_audio(&rx, &mut gb, a, &mut battery, &mut pause, &mut deadline)
                     .is_break()
                 {
                     return;
@@ -451,6 +513,7 @@ fn run_loop(
 mod tests {
     use super::*;
     use crate::test_support::unique_temp_dir;
+    use gb_core::RTC_REGISTER_COUNT;
 
     const ROM_LEN: usize = 32 * 1024;
     const ENTRY_POINT: usize = 0x0100;
@@ -461,6 +524,7 @@ mod tests {
     const CHECKSUM_END: usize = 0x014C;
     const HEADER_CHECKSUM_ADDR: usize = 0x014D;
     const TYPE_MBC1_RAM_BATTERY: u8 = 0x03;
+    const TYPE_MBC3_TIMER_RAM_BATTERY: u8 = 0x10;
     const ROM_SIZE_32_KIB: u8 = 0x00;
     const RAM_SIZE_8_KIB: u8 = 0x02;
     const RAM_LEN: usize = 8 * 1024;
@@ -473,6 +537,9 @@ mod tests {
     const RAM_ENABLE_VALUE: u8 = 0x0A;
     const RAM_ENABLE_ADDR: u16 = 0x0000;
     const EXTERNAL_RAM_START: u16 = 0xA000;
+    const SECONDS_PER_MINUTE: u64 = 60;
+    const SECONDS_PER_HOUR: u64 = 3_600;
+    const SECONDS_PER_DAY: u64 = 86_400;
     const POLL_INTERVAL: Duration = Duration::from_millis(5);
     const WAIT_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -481,7 +548,7 @@ mod tests {
         [LD_A_IMM, value, LD_ADDR_A, low, high]
     }
 
-    fn build_mbc1_battery_rom() -> Vec<u8> {
+    fn build_battery_rom(cartridge_type: u8) -> Vec<u8> {
         let mut rom = vec![0; ROM_LEN];
         let mut code = [
             store_byte(RAM_ENABLE_VALUE, RAM_ENABLE_ADDR),
@@ -491,7 +558,7 @@ mod tests {
         .concat();
         code.extend([JR, JR_SELF_OFFSET]);
         rom[ENTRY_POINT..ENTRY_POINT + code.len()].copy_from_slice(&code);
-        rom[CARTRIDGE_TYPE_ADDR] = TYPE_MBC1_RAM_BATTERY;
+        rom[CARTRIDGE_TYPE_ADDR] = cartridge_type;
         rom[ROM_SIZE_ADDR] = ROM_SIZE_32_KIB;
         rom[RAM_SIZE_ADDR] = RAM_SIZE_8_KIB;
         let mut checksum: u8 = 0;
@@ -502,13 +569,7 @@ mod tests {
         rom
     }
 
-    #[test]
-    fn emulator_thread_writes_battery_save_on_stop() {
-        let dir = unique_temp_dir("emu_test");
-        let rom_path = dir.join("test.gb");
-        std::fs::write(&rom_path, build_mbc1_battery_rom()).expect("write rom");
-
-        let mut handle = EmulatorHandle::start(&rom_path, None).expect("start emulator");
+    fn wait_for_first_frame(handle: &EmulatorHandle) {
         let start = Instant::now();
         let mut frame_buf = Vec::new();
         loop {
@@ -522,12 +583,70 @@ mod tests {
             );
             thread::sleep(POLL_INTERVAL);
         }
+    }
+
+    #[test]
+    fn emulator_thread_writes_battery_save_on_stop() {
+        let dir = unique_temp_dir("emu_test");
+        let rom_path = dir.join("test.gb");
+        std::fs::write(&rom_path, build_battery_rom(TYPE_MBC1_RAM_BATTERY)).expect("write rom");
+
+        let mut handle = EmulatorHandle::start(&rom_path, None).expect("start emulator");
+        wait_for_first_frame(&handle);
         handle.stop();
 
         let sav = std::fs::read(battery::save_path(&rom_path)).expect("read sav");
         assert_eq!(sav.len(), RAM_LEN);
         assert_eq!(sav[0], FIRST_RAM_BYTE);
         assert_eq!(sav[1], SECOND_RAM_BYTE);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn rtc_total_seconds(rtc: RtcState) -> u64 {
+        u64::from(rtc.days) * SECONDS_PER_DAY
+            + u64::from(rtc.hours) * SECONDS_PER_HOUR
+            + u64::from(rtc.minutes) * SECONDS_PER_MINUTE
+            + u64::from(rtc.seconds)
+    }
+
+    #[test]
+    fn mbc3_rtc_save_roundtrip_advances_elapsed_time() {
+        const PAST_SECONDS: u64 = 3_605;
+        const TOLERANCE_SECONDS: u64 = 30;
+        const INITIAL_RTC: RtcState = RtcState {
+            seconds: 10,
+            minutes: 20,
+            hours: 4,
+            days: 12,
+            halted: false,
+            day_carry: false,
+            latched: [0; RTC_REGISTER_COUNT],
+            sub_second: 0,
+        };
+        let dir = unique_temp_dir("emu_rtc_test");
+        let rom_path = dir.join("rtc.gb");
+        std::fs::write(&rom_path, build_battery_rom(TYPE_MBC3_TIMER_RAM_BATTERY))
+            .expect("write rom");
+
+        let sav_path = battery::save_path(&rom_path);
+        let past_ts = battery::unix_timestamp_now().saturating_sub(PAST_SECONDS);
+        battery::store_with_rtc(&sav_path, &vec![0u8; RAM_LEN], Some(INITIAL_RTC), past_ts)
+            .expect("write initial rtc save");
+
+        let mut handle = EmulatorHandle::start(&rom_path, None).expect("start emulator");
+        wait_for_first_frame(&handle);
+        handle.stop();
+
+        let loaded = battery::load(&sav_path, RAM_LEN, true);
+        let saved_rtc = loaded.rtc.expect("rtc footer present").state;
+        let expected_min = rtc_total_seconds(INITIAL_RTC) + PAST_SECONDS;
+        let actual = rtc_total_seconds(saved_rtc);
+        assert!(
+            (expected_min..=expected_min + TOLERANCE_SECONDS).contains(&actual),
+            "expected RTC seconds in {expected_min}..={}, got {actual}",
+            expected_min + TOLERANCE_SECONDS
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

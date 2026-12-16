@@ -1,12 +1,10 @@
-use gb_core::GameBoy;
+#[allow(dead_code)]
+mod common;
+
 use gb_core::audio::AudioSink;
 
 const ROM_SIZE: usize = 32 * 1024;
 const ENTRY_POINT: usize = 0x0100;
-const HEADER_CHECKSUM_START: usize = 0x0134;
-const HEADER_CHECKSUM_END: usize = 0x014C;
-const HEADER_CHECKSUM_ADDR: usize = 0x014D;
-const SAMPLE_RATE: u32 = 48_000;
 const EXPECTED_SAMPLES_PER_FRAME: usize = 803;
 const SAMPLE_COUNT_TOLERANCE: usize = 1;
 const FRAME_COUNT: usize = 4;
@@ -62,11 +60,7 @@ fn build_rom(writes: &[IoWrite]) -> Vec<u8> {
 
     let mut rom = vec![0u8; ROM_SIZE];
     rom[ENTRY_POINT..ENTRY_POINT + program.len()].copy_from_slice(&program);
-    let mut checksum: u8 = 0;
-    for &byte in &rom[HEADER_CHECKSUM_START..=HEADER_CHECKSUM_END] {
-        checksum = checksum.wrapping_sub(byte).wrapping_sub(1);
-    }
-    rom[HEADER_CHECKSUM_ADDR] = checksum;
+    common::write_header_checksum(&mut rom);
     rom
 }
 
@@ -104,7 +98,7 @@ fn dac_only_rom() -> Vec<u8> {
 
 #[test]
 fn silent_rom_produces_exact_zero_samples_at_expected_rate() {
-    let mut gb = GameBoy::new(silent_rom(), Vec::new(), SAMPLE_RATE).expect("construct GameBoy");
+    let mut gb = common::game_boy(silent_rom());
     let mut warmup = CollectingAudio::new();
     gb.skip_frame(&mut warmup);
     let expected_range = EXPECTED_SAMPLES_PER_FRAME - SAMPLE_COUNT_TOLERANCE
@@ -123,7 +117,7 @@ fn silent_rom_produces_exact_zero_samples_at_expected_rate() {
 
 #[test]
 fn dac_on_untriggered_channel_decays_to_zero() {
-    let mut gb = GameBoy::new(dac_only_rom(), Vec::new(), SAMPLE_RATE).expect("construct GameBoy");
+    let mut gb = common::game_boy(dac_only_rom());
     let mut last_audio = CollectingAudio::new();
     for _ in 0..DECAY_FRAMES {
         last_audio.frames.clear();

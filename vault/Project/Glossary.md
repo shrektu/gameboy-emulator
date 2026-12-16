@@ -21,7 +21,11 @@ code.
 - **SystemBus**: the concrete bus that owns RAM and the peripherals ([[bus module]]).
 - **MBC**: memory bank controller, the mapper chip on a cartridge that switches ROM and RAM banks
   ([[MBC1]], [[cartridge module]]).
-- **MBC1**: the first mapper; the only one implemented after M1.
+- **MBC1**: the first mapper ([[MBC1]]); MBC2, MBC3 and MBC5 followed in M7 ([[MBC2]], [[MBC3]], [[MBC5]]).
+- **RTC**: the real-time clock of MBC3 timer cartridges; counts emulated time in the core ([[RTC]]).
+- **Latch (RTC)**: writing 0x00 then 0x01 to 0x6000-0x7FFF copies the live clock into the readable registers.
+- **MBC30**: the large MBC3 variant (more than 2 MiB ROM or 32 KiB RAM) detected by size ([[MBC3]]).
+- **BGB footer**: the 48-byte clock record BGB and VBA-M append to a `.sav` ([[ADR-0011 RTC on emulated time and BGB footer saves]]).
 - **ROM only**: a cartridge with no mapper.
 - **PPU**: pixel processing unit, the video hardware ([[PPU timing]], [[ppu module]]).
 - **APU**: audio processing unit; four channels plus a mixer, implemented in M6 ([[APU]], [[apu module]]).
