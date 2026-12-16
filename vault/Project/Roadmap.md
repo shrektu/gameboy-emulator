@@ -1,11 +1,11 @@
 ---
 tags: [project, roadmap, milestones]
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
 # Roadmap
 
-Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2026-12-15 (M0 to M3 merged, M4 deferred, M5 done pending merge, next M6).
+Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2026-12-16 (M0 to M3 and M5 merged, M4 deferred, M6 implemented on `feature/m6-apu`).
 
 ## Milestones
 
@@ -16,8 +16,8 @@ Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2
 | M2 | Exact timer and interrupt timing, OAM DMA, joypad | Passes blargg `instr_timing`, `mem_timing` and the mooneye timer, interrupt and OAM DMA tests | Done: merged into `master` as PR #2 (merge `17d3d68`, 2026-12-15) |
 | M3 | DMG PPU (also exact VBlank timing) | Passes `dmg-acid2`; mooneye `di_timing-GS` and `halt_ime1_timing2-GS` moved here from M2 | Done: merged into `master` as PR #3 (merge `c1dd823`, 2026-12-15). Passes dmg-acid2 (frame 8), blargg halt_bug and mem_timing-2 screenshots, `di_timing-GS`, `halt_ime1_timing2-GS` and a 9-ROM mooneye `ppu` suite |
 | M4 | Speed measurement of the headless core on RP2350 and RP2040 dev boards | Picks the handheld MCU | Deferred: there are no dev boards yet |
-| M5 | Desktop app with video, input and battery saves | (no explicit test criterion in README) | Done pending merge: implemented on `feature/m5-desktop` (2026-12-15); manual check passed (Sebastian ran the app on dmg-acid2 and the window showed the correct picture); the README ticks M5 |
-| M6 | APU and audio-paced timing | Passes blargg `dmg_sound` | Not started |
+| M5 | Desktop app with video, input and battery saves | (no explicit test criterion in README) | Done: merged into `master` as PR #5 (merge `940bb43`); manual check passed (Sebastian ran the app on dmg-acid2 and the window showed the correct picture); the README ticks M5 |
+| M6 | APU and audio-paced timing | Passes blargg `dmg_sound` | Done pending merge: implemented on `feature/m6-apu` (2026-12-16); blargg `dmg_sound` 01-12 pass; the desktop app plays audio with the audio-governed pacing ([[ADR-0010 APU catch-up model and audio-governed wall-clock pacing]]); the desktop audio itself has no automatic test |
 | M7 | MBC2, MBC3 with RTC, MBC5 | mooneye `oam_dma/sources-GS` (needs MBC5, moved here from M2); otherwise no explicit test criterion in README | Not started |
 | M8 | Browser build | (no explicit test criterion in README) | Not started |
 | M9 | Debugger in the desktop app | (no explicit test criterion in README) | Not started |
@@ -111,8 +111,18 @@ automatically (checked manually, see below). Review: 4 Codex rounds, 17 accepted
 
 Manual check passed on 2026-12-15: Sebastian ran `cargo run -p gb-desktop -- .../dmg-acid2.gb` and the window
 showed the correct dmg-acid2 picture (the "Hello World!" face). The README ticks M5 and its status line says M5;
-the branch is not merged yet. M4 stays deferred (no boards). Next milestone: M6 (APU and audio-paced timing),
-which replaces the wall-clock pacing.
+merged as PR #5. M4 stays deferred (no boards). The next milestone after M6 is M7 (MBC2, MBC3, MBC5).
+
+## M6 in detail
+
+Implemented on `feature/m6-apu` ([[Changelog]]): the four-channel APU with the DMG quirks, the mixer and the
+`AudioSink` API in `gb-core` ([[apu module]], [[audio module]], [[APU]]); cpal output, a 1 second ring and the
+audio-governed pacing in `gb-desktop` ([[gb-desktop audio module]]). `GameBoy::new` now takes a sample rate and
+`run_frame` and `skip_frame` take an audio sink.
+
+Results ([[Test results]]): blargg `dmg_sound` 01-12 pass; `tests/audio.rs` passes; all earlier suites are
+unchanged as far as reported. Review: 13 Codex rounds. The desktop audio path has no automatic test; a manual
+listening check is not recorded.
 
 ## Dependency graph
 

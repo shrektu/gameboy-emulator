@@ -11,7 +11,7 @@ fn assert_screenshot(rom_relative: &str, ref_relative: &str) {
     let mut elapsed: u64 = 0;
 
     while elapsed < MAX_T_CYCLES {
-        elapsed += u64::from(gb.run_frame(&mut sink));
+        elapsed += u64::from(gb.run_frame(&mut sink, &mut gb_core::audio::NullAudio));
         if sink.pixels == reference {
             return;
         }
@@ -53,8 +53,8 @@ fn skip_frame_keeps_state() {
     let mut sink = common::FrameSink::new();
 
     for _ in 0..SKIP_FRAMES_COUNT {
-        gb.skip_frame();
+        gb.skip_frame(&mut gb_core::audio::NullAudio);
     }
-    gb.run_frame(&mut sink);
+    gb.run_frame(&mut sink, &mut gb_core::audio::NullAudio);
     assert_eq!(sink.pixels, reference);
 }

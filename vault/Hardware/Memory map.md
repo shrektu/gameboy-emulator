@@ -1,6 +1,6 @@
 ---
 tags: [hardware, memory, bus]
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
 # Memory map
@@ -26,7 +26,8 @@ Part of [[Home]]. Reference for the 16-bit address space as the core models it. 
 | 0xFF46 | DMA | `Dma` ([[dma module]]) | Starts an OAM DMA transfer; reads back the last write, 0xFF after boot ([[OAM DMA]]) |
 | 0xFF80-0xFFFE | HRAM, 127 bytes | array in `SystemBus` | |
 | 0xFFFF | IE | `InterruptController` | |
-| everything else | not mapped | reads 0xFF, writes ignored | Includes 0xFF03, 0xFF08-0xFF0E, 0xFF10-0xFF3F (sound and wave RAM), 0xFF4C-0xFF7F |
+| 0xFF10-0xFF3F | sound registers and wave RAM | `Apu` ([[apu module]]) | [[APU]]; unused addresses in the range read 0xFF |
+| everything else | not mapped | reads 0xFF, writes ignored | Includes 0xFF03, 0xFF08-0xFF0E, 0xFF4C-0xFF7F |
 
 ## Behaviour in the core
 
@@ -39,7 +40,6 @@ Part of [[Home]]. Reference for the 16-bit address space as the core models it. 
 
 ## Not yet modelled
 
-- Sound registers and wave RAM at 0xFF10-0xFF3F (M6).
 - Bus conflicts during OAM DMA: only OAM is blocked ([[OAM DMA]]).
 - CGB registers and banked VRAM and WRAM (M11).
 - Boot ROM mapping: not planned ([[ADR-0007 Post-boot state instead of a boot ROM]]).

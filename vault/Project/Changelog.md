@@ -1,6 +1,6 @@
 ---
 tags: [project, changelog]
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
 # Changelog
@@ -8,12 +8,61 @@ updated: 2026-12-15
 Part of [[Home]]. One entry per commit, newest first: what changed and why, linked to the notes it touched.
 Rule: every commit adds an entry here (see [[Development]]).
 
-## Unreleased (feature/m5-desktop)
+## Unreleased (feature/m6-apu) — M6
 
-Milestone M5 ([[Roadmap]]): the desktop app. Implemented on 2026-12-15 and not merged yet. Sebastian ran the
+Milestone M6 ([[Roadmap]]): the APU and audio-paced desktop. Implemented on 2026-12-16, uncommitted when this
+entry was written.
+
+- APU in `gb-core` ([[apu module]], [[APU]]): square 1 with sweep, square 2, wave and noise channels; `Envelope`
+  and `LengthCounter` shared by the channels; the frame sequencer at 512 Hz is driven by the timer's DIV bit-12
+  falling edge (also on DIV writes), `frame_seq_step` is the next step ([[timer module]]). Catch-up model:
+  `advance_to(now)` on APU register access, before each frame-sequencer step, after every CPU step inside
+  `run_frame` and `skip_frame`, and at frame end. Channels are clocked only while NR52 power is on, pulse timers
+  only while the channel is enabled. DMG post-boot APU state: NR52 = 0xF1, channel 1 enabled at volume 0 with the
+  boot "ding" envelope finished, period 0x7C1, length disabled on all channels.
+- DMG quirks implemented: extra length clock, trigger with zero length, sweep negate and overflow rules, NR43
+  shift 14 or 15 stops the LFSR, envelope extra tick when triggered before step 7, zombie-mode NRx2 writes, a
+  stopped envelope stays stopped, square trigger keeps the low two timer bits, wave RAM access window and trigger
+  corruption, power off clears registers but keeps length counters (DMG) and wave RAM.
+- Mixer: per-channel DAC model (DAC off contributes 0, on maps 0..15 to a signed value centred on 0), NR50 and
+  NR51, a fractional-accumulator averaging downsampler, an i64 fixed-point high-pass filter with a coefficient
+  that depends on the sample rate (cutoff about 15 Hz); sample rate clamped to 8,000-192,000 Hz.
+- Public API change ([[machine module]], [[audio module]]): `GameBoy::new(rom, ram, sample_rate)`,
+  `run_frame(&mut video, &mut audio)`, `skip_frame(&mut audio)`, `gb_core::audio::{AudioSink, NullAudio,
+  MIN_SAMPLE_RATE, MAX_SAMPLE_RATE}`; 512-frame internal buffer; samples from plain `step` calls are delivered at
+  the next frame call. `timer.tick()` now returns `TimerEvents { timer_interrupt, div_apu }` and `write_div`
+  reports a DIV-edge ([[bus module]]).
+- Tests ([[Test suites]], [[Test results]]): blargg `dmg_sound` 01-12 all pass through a cartridge-RAM result
+  runner (signature DE B0 61 at 0xA001-0xA003, status at 0xA000, text from 0xA004); new `tests/audio.rs`
+  (silence is exactly zero, about 803 samples per frame at 48 kHz, an enabled DAC on an untriggered channel
+  decays to 0).
+- Desktop ([[gb-desktop audio module]], [[gb-desktop emulator module]]): cpal 0.18 output (the default config when
+  its rate and format are usable, otherwise a search over all handled formats for 48 kHz or the highest rate in
+  range; every format convertible from i16), an rtrb 0.4 SPSC ring of 1 second, pacing = the wall clock per frame
+  plus an audio-queue governor (target = max(3 GB frames, largest callback seen + 1 GB frame), wait above the
+  target, skip the sleep below half), a 1 second stall watchdog; fatal stream errors mute and fall back to
+  wall-clock pacing; `DeviceChanged` is nonfatal; mute on pause and stop. Decision:
+  [[ADR-0010 APU catch-up model and audio-governed wall-clock pacing]], which replaces the pacing of
+  [[ADR-0009 Wall-clock pacing until the APU exists]].
+- Build: Linux needs `libasound2-dev`; CI installs it together with `libudev-dev`. A pkg-config shim works when
+  only `libasound.so.2` is present ([[Development]]).
+- Review: 13 Codex rounds. Deliberately rejected: sub-sample duty phase after power-on, one callback of drained
+  samples right after resume, and `step` samples being delivered at the next frame call. Lessons: pacing purely
+  by the audio queue made video bursty; `rtrb::Producer::slots()` returns free slots, not queued ones.
+- Vault updated for M6: new notes [[APU]], [[apu module]], [[audio module]], [[gb-desktop audio module]],
+  [[ADR-0010 APU catch-up model and audio-governed wall-clock pacing]]; changed notes [[Roadmap]], [[Home]],
+  [[Glossary]], [[gb-core overview]], [[machine module]], [[bus module]], [[timer module]], [[Timer]],
+  [[Memory map]], [[gb-desktop overview]], [[gb-desktop emulator module]], [[Test suites]], [[Test results]],
+  [[ADR-0005 No framebuffer in the core]], [[ADR-0009 Wall-clock pacing until the APU exists]], [[Development]],
+  [[Toolchain and crates]].
+
+## 2026-12-15 — M5 (PR #5, merge 940bb43)
+
+Milestone M5 ([[Roadmap]]): the desktop app. Implemented on 2026-12-15; merged into `master` as PR #5 (merge
+commit `940bb43`). Sebastian ran the
 app (`cargo run -p gb-desktop -- .../dmg-acid2.gb`) on 2026-12-15 and the window showed the correct dmg-acid2
 picture (the "Hello World!" face): manual check passed. The README now ticks M5 and its status line says M5.
-The entry stays Unreleased until the branch is merged.
+
 
 - New crate `apps/gb-desktop` (workspace members are now `crates/*` and `apps/*`), depending on `gb-core` only,
   with eframe 0.38, gilrs 0.11 and rfd 0.18 ([[gb-desktop overview]]). Modules: [[gb-desktop app module]]

@@ -1,6 +1,6 @@
 ---
 tags: [project, glossary]
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
 # Glossary
@@ -24,7 +24,10 @@ code.
 - **MBC1**: the first mapper; the only one implemented after M1.
 - **ROM only**: a cartridge with no mapper.
 - **PPU**: pixel processing unit, the video hardware ([[PPU timing]], [[ppu module]]).
-- **APU**: audio processing unit; planned for M6, not present in the code.
+- **APU**: audio processing unit; four channels plus a mixer, implemented in M6 ([[APU]], [[apu module]]).
+- **Frame sequencer**: the 512 Hz, 8-step sequencer that clocks length, sweep and envelope; driven by the DIV bit-12 falling edge ([[APU]]).
+- **Sample rate**: the integer rate given to `GameBoy::new`, clamped to 8,000-192,000 Hz ([[audio module]]).
+- **Catch-up model**: the APU runs lazily to the current T-cycle on register access and at frame boundaries ([[ADR-0010 APU catch-up model and audio-governed wall-clock pacing]]).
 - **LCDC**: LCD control register at 0xFF40; bit 7 turns the LCD on.
 - **LY**: the current scanline register at 0xFF44; counts 0 to 153.
 - **LYC**: the LY compare register at 0xFF45; the comparison is implemented since M3 ([[PPU timing]]).

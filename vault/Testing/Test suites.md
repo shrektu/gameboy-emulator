@@ -1,6 +1,6 @@
 ---
 tags: [testing, suites]
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
 # Test suites
@@ -76,6 +76,23 @@ Directories seen in the collection on 2026-12-14: `blargg`, `mooneye-test-suite`
   3, 5, 8, 13, 21, 34 and fails when they are 0x42 six times. The limit is 120 s of emulated time per ROM.
   (`docs/ARCHITECTURE.md` now states the same: the Fibonacci signature sent over the serial port.)
 
+## blargg dmg_sound (M6)
+
+Twelve ROMs `blargg/dmg_sound/rom_singles/01-registers` to `12-wave write while on` (registers, len ctr, trigger,
+sweep, sweep details, overflow on trigger, len sweep period sync, len ctr during power, wave read while on, wave
+trigger while on, regs after power, wave write while on), one test function each in `tests/blargg.rs`
+(`run_blargg_ram_rom`). They do not print over the serial port reliably, so the harness reads the result from
+cartridge RAM: the signature bytes DE B0 61 at 0xA001-0xA003, the status at 0xA000 (0x80 while running, 0x00 =
+passed) and the text from 0xA004 up to a zero byte. A test passes when the signature is present and the status is
+0; the failure message includes the text. The limit is the same 60 s of emulated time.
+
+## Audio tests (M6)
+
+`tests/audio.rs` builds tiny ROMs in memory and runs them through `run_frame` with a recording `AudioSink` at
+48,000 Hz: with the APU powered off (NR52 = 0) the delivered samples are exactly zero; one frame delivers about
+803 samples (803 within a tolerance of 1); a ROM that powers the APU on with NR51 = 0xFF, NR50 = 0x00 and NR12 = 0xF0 (DAC on, channel not triggered) must
+produce audio that decays to 0 by the last of 300 frames ([[audio module]], [[apu module]]).
+
 ## Screenshot tests (M3)
 
 `tests/screenshots.rs` runs `GameBoy::run_frame` into a `FrameSink` (in `tests/common/mod.rs`, collects the 160 x
@@ -132,7 +149,6 @@ script when a file is missing), `game_boy(rom)` (parses the header, allocates th
 | Milestone | Suite | Judged by |
 | --- | --- | --- |
 | M7 | mooneye `oam_dma/sources-GS` (needs MBC5) | mooneye serial signature |
-| M6 | blargg `dmg_sound` | serial text |
 | M11 | `cgb-acid2` | frame compared with the reference image (the M3 screenshot harness can be reused) |
 
 The image comparison is exact on DMG shade indices. The three failing ppu ROMs (`intr_2_mode0_timing_sprites`,
@@ -148,6 +164,7 @@ cargo test -p gb-core --test blargg
 cargo test -p gb-core --test mooneye
 cargo test -p gb-core --test joypad
 cargo test -p gb-core --test screenshots
+cargo test -p gb-core --test audio
 cargo test -p gb-desktop
 cargo test -p gb-core sm83_single_step_tests
 ```

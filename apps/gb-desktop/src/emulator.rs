@@ -1,3 +1,4 @@
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -5,9 +6,12 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use eframe::egui;
+use gb_core::audio::{AudioSink, NullAudio};
 use gb_core::video::{DMG_SHADES, Pixel, SCREEN_HEIGHT, SCREEN_WIDTH, VideoSink, to_rgba8888};
 use gb_core::{Buttons, CartridgeError, CartridgeHeader, GameBoy};
+use rtrb::Producer;
 
+use crate::audio::{AudioFlags, AudioOutput};
 use crate::battery::{self, LoadedSave};
 
 const T_CYCLES_PER_FRAME: u64 = 70_224;
@@ -16,6 +20,12 @@ const NANOS_PER_SEC: u64 = 1_000_000_000;
 const FRAME_DURATION: Duration = cycles_to_duration(T_CYCLES_PER_FRAME);
 const MAX_FRAMES_BEHIND: u32 = 4;
 const SAVE_INTERVAL: Duration = Duration::from_secs(2);
+const DEFAULT_SAMPLE_RATE: u32 = 48_000;
+const PACING_TARGET_FRAMES: u64 = 3;
+const SINGLE_FRAME: u64 = 1;
+const AUDIO_WAIT_SLEEP: Duration = Duration::from_millis(1);
+const AUDIO_STALL_TIMEOUT: Duration = Duration::from_secs(1);
+const AUDIO_CATCHUP_DIVISOR: usize = 2;
 const RGBA_BYTES_PER_PIXEL: usize = 4;
 const ROW_BYTE_LEN: usize = SCREEN_WIDTH * RGBA_BYTES_PER_PIXEL;
 pub const FRAME_BYTE_LEN: usize = ROW_BYTE_LEN * SCREEN_HEIGHT;
@@ -119,10 +129,55 @@ impl BatteryState {
     }
 }
 
+struct RingAudioSink {
+    producer: Producer<[i16; 2]>,
+}
+
+impl AudioSink for RingAudioSink {
+    fn samples(&mut self, frames: &[[i16; 2]]) {
+        for &frame in frames {
+            let _ = self.producer.push(frame);
+        }
+    }
+}
+
+struct AudioState {
+    sink: RingAudioSink,
+    flags: AudioFlags,
+    base_target_frames: usize,
+    one_gb_frame_samples: usize,
+}
+
+impl AudioState {
+    fn is_active(&self) -> bool {
+        !self.flags.is_failed()
+    }
+
+    fn set_muted(&self, muted: bool) {
+        self.flags.set_muted(muted);
+    }
+
+    fn capacity(&self) -> usize {
+        self.sink.producer.buffer().capacity()
+    }
+
+    fn queued_frames(&self) -> usize {
+        self.capacity() - self.sink.producer.slots()
+    }
+
+    fn target_frames(&self) -> usize {
+        let target = self
+            .base_target_frames
+            .max(self.flags.callback_frames() + self.one_gb_frame_samples);
+        target.min(self.capacity().saturating_sub(self.one_gb_frame_samples))
+    }
+}
+
 pub struct EmulatorHandle {
     tx: Sender<Command>,
     frame: Arc<Mutex<Vec<u8>>>,
     save_warning: Arc<Mutex<Option<String>>>,
+    _audio: Option<AudioOutput>,
     join: Option<JoinHandle<()>>,
 }
 
@@ -148,7 +203,23 @@ impl EmulatorHandle {
             }
         };
         let last_saved = ram.clone();
-        let gb = GameBoy::new(rom, ram).map_err(StartError::Cartridge)?;
+        let (audio_output, audio_state, sample_rate) = match AudioOutput::open() {
+            Ok((output, producer)) => {
+                let rate = output.sample_rate();
+                let state = AudioState {
+                    sink: RingAudioSink { producer },
+                    flags: output.flags(),
+                    base_target_frames: frames_to_samples(rate, PACING_TARGET_FRAMES),
+                    one_gb_frame_samples: frames_to_samples(rate, SINGLE_FRAME),
+                };
+                (Some(output), Some(state), rate)
+            }
+            Err(err) => {
+                eprintln!("failed to open audio output: {err}");
+                (None, None, DEFAULT_SAMPLE_RATE)
+            }
+        };
+        let gb = GameBoy::new(rom, ram, sample_rate).map_err(StartError::Cartridge)?;
 
         let frame = Arc::new(Mutex::new(vec![0; FRAME_BYTE_LEN]));
         let thread_frame = Arc::clone(&frame);
@@ -161,12 +232,13 @@ impl EmulatorHandle {
             warning: Arc::clone(&save_warning),
         });
 
-        let join = thread::spawn(move || run_loop(gb, rx, thread_frame, ctx, battery));
+        let join = thread::spawn(move || run_loop(gb, rx, thread_frame, ctx, battery, audio_state));
 
         Ok(Self {
             tx,
             frame,
             save_warning,
+            _audio: audio_output,
             join: Some(join),
         })
     }
@@ -212,9 +284,87 @@ const fn cycles_to_duration(cycles: u64) -> Duration {
     Duration::from_nanos((cycles * NANOS_PER_SEC) / CPU_CLOCK_HZ)
 }
 
+fn frames_to_samples(sample_rate: u32, gb_frames: u64) -> usize {
+    ((u64::from(sample_rate) * T_CYCLES_PER_FRAME * gb_frames) / CPU_CLOCK_HZ) as usize
+}
+
 fn save_battery(battery: &mut Option<BatteryState>, gb: &Machine) {
     if let Some(bat) = battery.as_mut() {
         bat.save_if_dirty(gb.cartridge_ram());
+    }
+}
+
+fn apply_command(
+    cmd: Command,
+    gb: &mut Machine,
+    audio: Option<&AudioState>,
+    battery: &mut Option<BatteryState>,
+    paused: &mut bool,
+    deadline: &mut Instant,
+) -> ControlFlow<()> {
+    match cmd {
+        Command::SetButtons(buttons) => gb.set_buttons(buttons),
+        Command::SetPaused(p) => {
+            *paused = p;
+            if let Some(a) = audio {
+                a.set_muted(p);
+            }
+            if p {
+                save_battery(battery, gb);
+            }
+            *deadline = Instant::now() + FRAME_DURATION;
+        }
+        Command::Stop => {
+            if let Some(a) = audio {
+                a.set_muted(true);
+            }
+            save_battery(battery, gb);
+            return ControlFlow::Break(());
+        }
+    }
+    ControlFlow::Continue(())
+}
+
+fn wait_for_audio(
+    rx: &Receiver<Command>,
+    gb: &mut Machine,
+    audio: &AudioState,
+    battery: &mut Option<BatteryState>,
+    paused: &mut bool,
+    deadline: &mut Instant,
+) -> ControlFlow<()> {
+    let mut last_queued = audio.queued_frames();
+    let mut last_progress = Instant::now();
+    while audio.is_active() && audio.queued_frames() > audio.target_frames() {
+        while let Ok(cmd) = rx.try_recv() {
+            apply_command(cmd, gb, Some(audio), battery, paused, deadline)?;
+        }
+        if *paused {
+            break;
+        }
+        let queued = audio.queued_frames();
+        if queued < last_queued {
+            last_queued = queued;
+            last_progress = Instant::now();
+        } else if last_progress.elapsed() >= AUDIO_STALL_TIMEOUT {
+            eprintln!("audio output stalled; falling back to wall-clock pacing");
+            audio.flags.fail();
+            break;
+        }
+        thread::sleep(AUDIO_WAIT_SLEEP);
+    }
+    ControlFlow::Continue(())
+}
+
+fn sleep_wall_clock(deadline: &mut Instant, frame_time: Duration) {
+    let now = Instant::now();
+    if *deadline > now {
+        thread::sleep(*deadline - now);
+    }
+    if now.saturating_duration_since(*deadline) > FRAME_DURATION * MAX_FRAMES_BEHIND {
+        *deadline = now + frame_time;
+    } else {
+        *deadline += frame_time;
     }
 }
 
@@ -224,6 +374,7 @@ fn run_loop(
     frame: Arc<Mutex<Vec<u8>>>,
     ctx: Option<egui::Context>,
     mut battery: Option<BatteryState>,
+    mut audio: Option<AudioState>,
 ) {
     let mut sink = RgbaVideoSink::new();
     let mut paused = false;
@@ -231,39 +382,42 @@ fn run_loop(
 
     loop {
         while let Ok(cmd) = rx.try_recv() {
-            match cmd {
-                Command::SetButtons(buttons) => gb.set_buttons(buttons),
-                Command::SetPaused(p) => {
-                    paused = p;
-                    if paused {
-                        save_battery(&mut battery, &gb);
-                    }
-                    deadline = Instant::now() + FRAME_DURATION;
-                }
-                Command::Stop => {
-                    save_battery(&mut battery, &gb);
-                    return;
-                }
+            if apply_command(
+                cmd,
+                &mut gb,
+                audio.as_ref(),
+                &mut battery,
+                &mut paused,
+                &mut deadline,
+            )
+            .is_break()
+            {
+                return;
             }
         }
 
         if paused {
-            match rx.recv() {
-                Ok(Command::SetButtons(buttons)) => gb.set_buttons(buttons),
-                Ok(Command::SetPaused(p)) => {
-                    paused = p;
-                    deadline = Instant::now() + FRAME_DURATION;
-                }
-                Ok(Command::Stop) | Err(_) => {
-                    save_battery(&mut battery, &gb);
-                    return;
-                }
+            let cmd = rx.recv().unwrap_or(Command::Stop);
+            if apply_command(
+                cmd,
+                &mut gb,
+                audio.as_ref(),
+                &mut battery,
+                &mut paused,
+                &mut deadline,
+            )
+            .is_break()
+            {
+                return;
             }
             continue;
         }
 
         sink.reset_frame();
-        let cycles = gb.run_frame(&mut sink);
+        let cycles = match audio.as_mut().filter(|a| a.is_active()) {
+            Some(a) => gb.run_frame(&mut sink, &mut a.sink),
+            None => gb.run_frame(&mut sink, &mut NullAudio),
+        };
         if !sink.delivered_any {
             sink.fill_white();
         }
@@ -276,14 +430,19 @@ fn run_loop(
         }
 
         let frame_time = cycles_to_duration(u64::from(cycles));
-        let now = Instant::now();
-        if deadline > now {
-            thread::sleep(deadline - now);
-        }
-        if now.saturating_duration_since(deadline) > FRAME_DURATION * MAX_FRAMES_BEHIND {
-            deadline = now + frame_time;
+        if let Some(a) = audio.as_ref().filter(|a| a.is_active()) {
+            if a.queued_frames() < a.target_frames() / AUDIO_CATCHUP_DIVISOR {
+                deadline = Instant::now() + frame_time;
+            } else {
+                sleep_wall_clock(&mut deadline, frame_time);
+                if wait_for_audio(&rx, &mut gb, a, &mut battery, &mut paused, &mut deadline)
+                    .is_break()
+                {
+                    return;
+                }
+            }
         } else {
-            deadline += frame_time;
+            sleep_wall_clock(&mut deadline, frame_time);
         }
     }
 }

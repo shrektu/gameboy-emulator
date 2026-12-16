@@ -1,20 +1,19 @@
 ---
 tags: [code, gb-desktop, host, desktop]
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
 # gb-desktop overview
 
 Part of [[Home]]. Crate: `apps/gb-desktop` (package `gb-desktop`, workspace member through `members =
-["crates/*", "apps/*"]`). State: M5, implemented on `feature/m5-desktop`; manual check passed on 2026-12-15 (dmg-acid2 picture correct);
-the README ticks M5; not merged yet ([[Roadmap]]). Design: [[ADR-0004 Browser host without egui]]
+["crates/*", "apps/*"]`). State: M5 merged (PR #5; manual check passed on 2026-12-15, dmg-acid2 picture correct); M6 added audio on
+`feature/m6-apu` ([[Roadmap]]). Design: [[ADR-0004 Browser host without egui]]
 covers the browser; the desktop stack is in `docs/ARCHITECTURE.md`.
 
 ## Dependencies and rules
 
 - `gb-core` by path, `eframe` 0.38, `gilrs` 0.11, `rfd` 0.18 ([[Toolchain and crates]]). `gb-desktop` depends on
-  `gb-core` only, never on another host ([[gb-core overview]]). cpal (audio) is in the plan but not yet a
-  dependency; audio arrives with M6.
+  `gb-core` only, never on another host ([[gb-core overview]]). `cpal` 0.18 and `rtrb` 0.4 for audio since M6.
 - Same workspace lints as the core (`unsafe_code = "forbid"`, clippy `all`). The CI job installs `libudev-dev`
   for gilrs ([[Development]]).
 
@@ -25,6 +24,7 @@ covers the browser; the desktop stack is in `docs/ARCHITECTURE.md`.
 | `src/main.rs` | 27 | entry point: first command-line argument is an optional ROM path; opens a window sized for 4x scale |
 | `src/app.rs` | 202 | [[gb-desktop app module]]: window, menus, texture, drag-and-drop |
 | `src/emulator.rs` | 375 | [[gb-desktop emulator module]]: the emulation thread and its handle |
+| `src/audio.rs` | 271 | [[gb-desktop audio module]]: cpal output and ring buffer |
 | `src/input.rs` | 99 | [[gb-desktop input module]]: keyboard and gamepad to `Buttons` |
 | `src/battery.rs` | 182 | [[gb-desktop battery module]]: `.sav` files |
 | `src/test_support.rs` | 14 | test only: `unique_temp_dir` |
@@ -46,6 +46,7 @@ graph LR
     core -->|VideoSink lines| emu
     emu -->|RGBA frame in Arc Mutex| ui
     emu -->|request_repaint| ui
+    emu -->|samples via rtrb ring| cb[cpal callback]
     emu -->|store| disk
     emu -->|save warning in Arc Mutex| ui
 ```
@@ -56,7 +57,9 @@ graph LR
   Vec<u8>>` and spawns the emulation thread. The thread runs `GameBoy::run_frame` into an RGBA sink, copies the
   finished frame into a shared `Arc<Mutex<Vec<u8>>>` and calls `egui::Context::request_repaint`. The UI copies
   the frame into a NEAREST texture each UI frame.
-- Pacing is by the wall clock until the APU exists ([[ADR-0009 Wall-clock pacing until the APU exists]]).
+- Pacing: the wall-clock deadline of M5 ([[ADR-0009 Wall-clock pacing until the APU exists]]) governed by the
+  audio queue since M6 ([[ADR-0010 APU catch-up model and audio-governed wall-clock pacing]]). The emulation
+  thread pushes samples into an rtrb ring that the cpal callback drains ([[gb-desktop audio module]]).
 - Commands go UI to emulation through an `mpsc` channel; frames and the save warning go back through shared
   mutexes (poisoned locks are recovered).
 
@@ -77,7 +80,7 @@ Two unit tests: battery store and load, and the emulation thread writing the `.s
 
 ## Known gaps
 
-- No audio (M6), no debugger (M9), no save states (M12), no window-state persistence.
+- No debugger (M9), no save states (M12), no window-state persistence.
 - Review findings rejected as out of scope: two ROMs sharing one `.sav` when they differ only in `.gb` versus
   `.gbc`, two app instances on one ROM, FIFO or device paths, filename length limits, a ROM symlinked to its own
   `.sav`, a gamepad press and release inside one UI frame, one stale frame when the LCD turns off mid-frame.

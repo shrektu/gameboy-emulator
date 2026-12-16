@@ -9,6 +9,13 @@ const BIT_9: u16 = 1 << 9;
 const BIT_3: u16 = 1 << 3;
 const BIT_5: u16 = 1 << 5;
 const BIT_7: u16 = 1 << 7;
+const BIT_12: u16 = 1 << 12;
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TimerEvents {
+    pub(crate) timer_interrupt: bool,
+    pub(crate) div_apu: bool,
+}
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Timer {
@@ -32,26 +39,36 @@ impl Timer {
         }
     }
 
-    pub(crate) fn tick(&mut self) -> bool {
+    pub(crate) fn tick(&mut self) -> TimerEvents {
         self.reloaded_this_cycle = core::mem::take(&mut self.reload_pending);
         let prev = self.timer_signal();
+        let prev_div_apu = self.div_apu_signal();
         self.counter = self.counter.wrapping_add(T_CYCLES_PER_M_CYCLE);
         if self.reloaded_this_cycle {
             self.tima = self.tma;
         } else {
             self.increment_on_falling_edge(prev);
         }
-        self.reloaded_this_cycle
+        TimerEvents {
+            timer_interrupt: self.reloaded_this_cycle,
+            div_apu: prev_div_apu && !self.div_apu_signal(),
+        }
     }
 
     pub(crate) fn read_div(&self) -> u8 {
         (self.counter >> 8) as u8
     }
 
-    pub(crate) fn write_div(&mut self) {
+    pub(crate) fn write_div(&mut self) -> bool {
         let prev = self.timer_signal();
+        let prev_div_apu = self.div_apu_signal();
         self.counter = 0;
         self.increment_on_falling_edge(prev);
+        prev_div_apu
+    }
+
+    fn div_apu_signal(&self) -> bool {
+        (self.counter & BIT_12) != 0
     }
 
     pub(crate) fn read_tima(&self) -> u8 {

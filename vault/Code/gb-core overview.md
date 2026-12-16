@@ -1,12 +1,12 @@
 ---
 tags: [code, gb-core, architecture]
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
 # gb-core overview
 
 Part of [[Home]]. Crate: `crates/gb-core` (package `gb-core`, version 0.1.0, edition 2024, `publish = false`).
-Design source: `docs/ARCHITECTURE.md`. State: M3 ([[Roadmap]]).
+Design source: `docs/ARCHITECTURE.md`. State: M6 ([[Roadmap]]).
 
 ## Properties
 
@@ -35,6 +35,8 @@ graph TD
     dma[dma]
     joypad[joypad]
     video[video]
+    apu[apu]
+    audio[audio]
     lib --> machine
     lib --> cartridge
     machine --> cpu
@@ -53,11 +55,15 @@ graph TD
     lib --> video
     machine --> video
     bus --> video
+    bus --> apu
+    apu --> audio
+    machine --> audio
+    lib --> audio
     ppu --> video
 ```
 
 `bus` uses `cpu` only for the `Bus` trait it implements. The peripherals (`cartridge`, `timer`, `serial`, `ppu`,
-`interrupts`, `dma`, `joypad`) import none of the other peripherals; `bus` wires them and carries interrupt
+`interrupts`, `dma`, `joypad`, `apu`) import none of the other peripherals; `bus` wires them and carries interrupt
 requests between them (the PPU reports `PpuEvents` and the bus requests the interrupts). `video` is a leaf
 module with only types and conversions; `ppu` imports it for `Pixel` and the shades.
 
@@ -70,7 +76,7 @@ module with only types and conversions; `ppu` imports it for `Pixel` and the sha
 - Hosts depend on `gb-core` and never on each other. The first host, `apps/gb-desktop` ([[gb-desktop overview]]),
   depends on `gb-core` only.
 
-## Public API after M3 (`lib.rs`)
+## Public API after M6 (`lib.rs`)
 
 | Item | Kind | Defined in |
 | --- | --- | --- |
@@ -78,8 +84,9 @@ module with only types and conversions; `ppu` imports it for `Pixel` and the sha
 | `CartridgeHeader` | struct, `parse(&[u8])`, `ram_size()`, `has_battery()` | `cartridge/header.rs` (module is private, type re-exported) |
 | `CartridgeError` | enum, implements `Display` | `cartridge/mod.rs` ([[cartridge module]]) |
 | `Buttons` | bitflags, the pressed set passed to `GameBoy::set_buttons` | `joypad.rs` ([[joypad module]]) |
+| `audio` | public module: `AudioSink`, `NullAudio`, `MIN_SAMPLE_RATE`, `MAX_SAMPLE_RATE` | `audio.rs` ([[audio module]]) |
 | `video` | public module: `Pixel`, `SCREEN_WIDTH`, `SCREEN_HEIGHT`, `DMG_SHADES`, `to_rgba8888`, `to_rgb565`, `VideoSink` | `video.rs` ([[video module]]) |
-| `GameBoy::run_frame`, `skip_frame` | methods that use `VideoSink` | `machine.rs` ([[machine module]]) |
+| `GameBoy::new(rom, ram, sample_rate)`, `run_frame(&mut video, &mut audio)`, `skip_frame(&mut audio)` | methods that use `VideoSink` and `AudioSink` | `machine.rs` ([[machine module]]) |
 
 `docs/ARCHITECTURE.md` states this set exactly: `GameBoy` (from `machine`), the input type `Buttons`, the cartridge
 header types `CartridgeHeader` and `CartridgeError`, and the `video` module (pixel type, screen size, DMG shades,
@@ -90,25 +97,28 @@ constructing `GameBoy` (`tests/common/mod.rs` does exactly that).
 
 | Path | Lines | Note |
 | --- | --- | --- |
-| `src/lib.rs` | 17 | module list and re-exports |
-| `src/machine.rs` | 89 | [[machine module]] |
-| `src/bus.rs` | 218 | [[bus module]] |
+| `src/lib.rs` | 19 | module list and re-exports |
+| `src/machine.rs` | 105 | [[machine module]] |
+| `src/bus.rs` | 241 | [[bus module]] |
 | `src/cpu/mod.rs`, `registers.rs`, `alu.rs`, `cb.rs`, `instructions.rs`, `tests.rs` | 199, 67, 244, 29, 298, 214 | [[cpu module]] |
 | `src/cartridge/mod.rs`, `header.rs`, `mbc1.rs` | 147, 142, 100 | [[cartridge module]] |
-| `src/timer.rs` | 117 | [[timer module]] |
+| `src/timer.rs` | 134 | [[timer module]] |
 | `src/serial.rs` | 64 | [[serial module]] |
 | `src/ppu/mod.rs`, `src/ppu/render.rs` | 476, 186 | [[ppu module]] |
+| `src/apu/mod.rs`, `square.rs`, `wave.rs`, `noise.rs`, `envelope.rs`, `length.rs`, `mixer.rs` | 302, 291, 248, 174, 113, 88, 103 | [[apu module]] |
+| `src/audio.rs` | 12 | [[audio module]] |
 | `src/video.rs` | 51 | [[video module]] |
 | `src/interrupts.rs` | 60 | [[interrupts module]] |
 | `src/dma.rs` | 50 | [[dma module]] |
 | `src/joypad.rs` | 69 | [[joypad module]] |
-| `tests/blargg.rs`, `tests/mooneye.rs`, `tests/joypad.rs`, `tests/screenshots.rs`, `tests/common/mod.rs` | 101, 103, 82, 60, 118 | [[Test suites]] |
+| `tests/blargg.rs`, `tests/mooneye.rs`, `tests/joypad.rs`, `tests/screenshots.rs`, `tests/audio.rs`, `tests/common/mod.rs` | 196 (blargg), 103, 82, 60, 137, (common not re-measured) | [[Test suites]] |
 
-Line counts are as of the M3 work (uncommitted); they are a size hint, not a contract.
+Line counts are as of the M6 work (uncommitted); they are a size hint, not a contract.
 
-## Planned modules not yet present
+## Planned pieces not yet present
 
-`apu` and the `AudioSink` of the host API in `machine`. See [[ADR-0005 No framebuffer in the core]]
+All modules of the architecture table exist since M6. Still missing: the mappers MBC2, MBC3 and MBC5 (M7) and the
+CGB pieces (M11). See [[ADR-0005 No framebuffer in the core]]
 and [[Roadmap]].
 
 ## Conventions
