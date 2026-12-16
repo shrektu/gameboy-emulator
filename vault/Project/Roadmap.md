@@ -5,7 +5,7 @@ updated: 2026-12-16
 
 # Roadmap
 
-Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2026-12-16 (M0 to M3 and M5 merged, M4 deferred, M6 implemented on `feature/m6-apu`).
+Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2026-12-16 (M0 to M3, M5 and M6 merged, M4 deferred, M7 implemented on `feature/m7-mbc`).
 
 ## Milestones
 
@@ -17,8 +17,8 @@ Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2
 | M3 | DMG PPU (also exact VBlank timing) | Passes `dmg-acid2`; mooneye `di_timing-GS` and `halt_ime1_timing2-GS` moved here from M2 | Done: merged into `master` as PR #3 (merge `c1dd823`, 2026-12-15). Passes dmg-acid2 (frame 8), blargg halt_bug and mem_timing-2 screenshots, `di_timing-GS`, `halt_ime1_timing2-GS` and a 9-ROM mooneye `ppu` suite |
 | M4 | Speed measurement of the headless core on RP2350 and RP2040 dev boards | Picks the handheld MCU | Deferred: there are no dev boards yet |
 | M5 | Desktop app with video, input and battery saves | (no explicit test criterion in README) | Done: merged into `master` as PR #5 (merge `940bb43`); manual check passed (Sebastian ran the app on dmg-acid2 and the window showed the correct picture); the README ticks M5 |
-| M6 | APU and audio-paced timing | Passes blargg `dmg_sound` | Done pending merge: implemented on `feature/m6-apu` (2026-12-16); blargg `dmg_sound` 01-12 pass; the desktop app plays audio with the audio-governed pacing ([[ADR-0010 APU catch-up model and audio-governed wall-clock pacing]]); the desktop audio itself has no automatic test |
-| M7 | MBC2, MBC3 with RTC, MBC5 | mooneye `oam_dma/sources-GS` (needs MBC5, moved here from M2); otherwise no explicit test criterion in README | Not started |
+| M6 | APU and audio-paced timing | Passes blargg `dmg_sound` | Done: merged into `master` as PR #6 (merge `8785114`, 2026-12-16); blargg `dmg_sound` 01-12 pass; the desktop app plays audio with the audio-governed pacing ([[ADR-0010 APU catch-up model and audio-governed wall-clock pacing]]); the desktop audio itself has no automatic test |
+| M7 | MBC2, MBC3 with RTC, MBC5 | mooneye `oam_dma/sources-GS` (needs MBC5, moved here from M2; covered and passing since M7); otherwise no explicit test criterion in README | Done pending merge: implemented on `feature/m7-mbc` (2026-12-16); mooneye mbc1, mbc2 and mbc5 suites, `mbc3-tester` and `rtc3test` pass; `oam_dma/sources-GS` is covered and passes; the desktop app saves the RTC in the BGB/VBA-M footer ([[ADR-0011 RTC on emulated time and BGB footer saves]]) |
 | M8 | Browser build | (no explicit test criterion in README) | Not started |
 | M9 | Debugger in the desktop app | (no explicit test criterion in README) | Not started |
 | M10 | Handheld firmware on a dev board with LCD, I2S audio, SD card and ROM menu | (no explicit test criterion in README) | Not started |
@@ -81,7 +81,7 @@ Moved out of M2:
 - `di_timing-GS` and `halt_ime1_timing2-GS` passed before M2 only because two errors cancelled (VBlank requested
   too early by the M1 line counter, interrupts sampled too late); they need exact VBlank timing, so they move
   to M3.
-- `oam_dma/sources-GS` needs MBC5: M7.
+- `oam_dma/sources-GS` needs MBC5: M7 (added to the `oam_dma` test in M7 and passing).
 - `boot_div-*`, `boot_hwio-*` (APU register reads, M6) and the `boot_regs` variants for dmg0, mgb and sgb are not
   targeted; the core models the DMG ABC post-boot state.
 
@@ -111,7 +111,7 @@ automatically (checked manually, see below). Review: 4 Codex rounds, 17 accepted
 
 Manual check passed on 2026-12-15: Sebastian ran `cargo run -p gb-desktop -- .../dmg-acid2.gb` and the window
 showed the correct dmg-acid2 picture (the "Hello World!" face). The README ticks M5 and its status line says M5;
-merged as PR #5. M4 stays deferred (no boards). The next milestone after M6 is M7 (MBC2, MBC3, MBC5).
+merged as PR #5. M4 stays deferred (no boards). M6 merged as PR #6; M7 (MBC2, MBC3, MBC5) followed.
 
 ## M6 in detail
 
@@ -123,6 +123,17 @@ audio-governed pacing in `gb-desktop` ([[gb-desktop audio module]]). `GameBoy::n
 Results ([[Test results]]): blargg `dmg_sound` 01-12 pass; `tests/audio.rs` passes; all earlier suites are
 unchanged as far as reported. Review: 13 Codex rounds. The desktop audio path has no automatic test; a manual
 listening check is not recorded.
+
+## M7 in detail
+
+Implemented on `feature/m7-mbc` ([[Changelog]]): [[MBC2]], [[MBC3]] with the [[RTC]], and [[MBC5]]; header
+validation by a per-type limits table ([[Cartridge header]]); the shared `Mbc` trait with MBC1 and ROM-only moved
+onto it ([[cartridge module]]); the RTC saved by the desktop app in the BGB/VBA-M footer
+([[ADR-0011 RTC on emulated time and BGB footer saves]]).
+
+Results ([[Test results]]): mooneye `emulator-only` mbc1 (12), mbc2 (7) and mbc5 (8) ROMs, `oam_dma/sources-GS`, `mbc3-tester` and the three
+`rtc3test` screens pass. Notes: `oam_dma/sources-GS` (named for M7 earlier) is in the `oam_dma` test and passes; rumble is
+not modelled; there is no cross-emulator check of the desktop `.sav` footer.
 
 ## Dependency graph
 

@@ -1,6 +1,6 @@
 ---
 tags: [code, dma]
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
 # dma module
@@ -44,11 +44,11 @@ reported (timeline in [[OAM DMA]]).
 
 ## Tests
 
-No unit tests of its own. The five mooneye OAM DMA ROMs (`oam_dma/basic`, `oam_dma/reg_read`,
-`oam_dma_restart`, `oam_dma_start`, `oam_dma_timing`) pass; many instruction-timing ROMs relied on it
+No unit tests of its own. The six mooneye OAM DMA ROMs (`oam_dma/basic`, `oam_dma/reg_read`,
+`oam_dma_restart`, `oam_dma_start`, `oam_dma_timing` and, since M7, `oam_dma/sources-GS`) pass; many instruction-timing ROMs relied on it
 ([[Test results]]).
 
 ## Known gaps
 
 - Only OAM is blocked while active; other buses are not ([[OAM DMA]]).
-- No `oam_dma/sources-GS` (needs MBC5, M7).
+- `oam_dma/sources-GS` needs MBC5; it is covered and passes since M7.

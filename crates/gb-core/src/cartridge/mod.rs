@@ -1,12 +1,30 @@
+mod banking;
 mod header;
 mod mbc1;
+mod mbc2;
+mod mbc3;
+mod mbc5;
+mod rom_only;
+mod rtc;
 
 use core::fmt;
 use core::ops::{Deref, DerefMut};
 
+use banking::Mbc;
 pub use header::CartridgeHeader;
-use header::{TYPE_MBC1, TYPE_MBC1_RAM, TYPE_MBC1_RAM_BATTERY};
+use header::{
+    TYPE_MBC1, TYPE_MBC1_RAM, TYPE_MBC1_RAM_BATTERY, TYPE_MBC2, TYPE_MBC2_BATTERY, TYPE_MBC3,
+    TYPE_MBC3_RAM, TYPE_MBC3_RAM_BATTERY, TYPE_MBC3_TIMER_BATTERY, TYPE_MBC3_TIMER_RAM_BATTERY,
+    TYPE_MBC5, TYPE_MBC5_RAM, TYPE_MBC5_RAM_BATTERY, TYPE_MBC5_RUMBLE, TYPE_MBC5_RUMBLE_RAM,
+    TYPE_MBC5_RUMBLE_RAM_BATTERY,
+};
 use mbc1::Mbc1;
+use mbc2::Mbc2;
+use mbc3::Mbc3;
+use mbc5::Mbc5;
+use rom_only::RomOnly;
+use rtc::Rtc;
+pub use rtc::{RTC_REGISTER_COUNT, RtcState};
 
 pub(crate) const ROM_END: u16 = 0x7FFF;
 pub(crate) const RAM_START: u16 = 0xA000;
@@ -48,8 +66,55 @@ impl fmt::Display for CartridgeError {
 }
 
 enum Mapper {
-    RomOnly,
+    RomOnly(RomOnly),
     Mbc1(Mbc1),
+    Mbc2(Mbc2),
+    Mbc3(Mbc3),
+    Mbc5(Mbc5),
+}
+
+impl Mapper {
+    fn for_header(header: &CartridgeHeader) -> Mapper {
+        let rom_size = header.rom_size();
+        match header.cartridge_type() {
+            TYPE_MBC1 | TYPE_MBC1_RAM | TYPE_MBC1_RAM_BATTERY => Mapper::Mbc1(Mbc1::new(rom_size)),
+            TYPE_MBC2 | TYPE_MBC2_BATTERY => Mapper::Mbc2(Mbc2::new(rom_size)),
+            TYPE_MBC3
+            | TYPE_MBC3_RAM
+            | TYPE_MBC3_RAM_BATTERY
+            | TYPE_MBC3_TIMER_BATTERY
+            | TYPE_MBC3_TIMER_RAM_BATTERY => {
+                Mapper::Mbc3(Mbc3::new(rom_size, header.ram_size(), header.has_rtc()))
+            }
+            TYPE_MBC5 | TYPE_MBC5_RAM | TYPE_MBC5_RAM_BATTERY => {
+                Mapper::Mbc5(Mbc5::new(rom_size, false))
+            }
+            TYPE_MBC5_RUMBLE | TYPE_MBC5_RUMBLE_RAM | TYPE_MBC5_RUMBLE_RAM_BATTERY => {
+                Mapper::Mbc5(Mbc5::new(rom_size, true))
+            }
+            _ => Mapper::RomOnly(RomOnly),
+        }
+    }
+
+    fn mbc(&self) -> &dyn Mbc {
+        match self {
+            Mapper::RomOnly(rom_only) => rom_only,
+            Mapper::Mbc1(mbc1) => mbc1,
+            Mapper::Mbc2(mbc2) => mbc2,
+            Mapper::Mbc3(mbc3) => mbc3,
+            Mapper::Mbc5(mbc5) => mbc5,
+        }
+    }
+
+    fn mbc_mut(&mut self) -> &mut dyn Mbc {
+        match self {
+            Mapper::RomOnly(rom_only) => rom_only,
+            Mapper::Mbc1(mbc1) => mbc1,
+            Mapper::Mbc2(mbc2) => mbc2,
+            Mapper::Mbc3(mbc3) => mbc3,
+            Mapper::Mbc5(mbc5) => mbc5,
+        }
+    }
 }
 
 pub(crate) struct Cartridge<R, S> {
@@ -68,72 +133,52 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> Cartridge<R, S> {
             return Err(CartridgeError::RamTooSmall { required, provided });
         }
 
-        let mapper = match header.cartridge_type() {
-            TYPE_MBC1 | TYPE_MBC1_RAM | TYPE_MBC1_RAM_BATTERY => {
-                Mapper::Mbc1(Mbc1::new(header.rom_size()))
-            }
-            _ => Mapper::RomOnly,
-        };
-
         Ok(Cartridge {
             rom,
             ram,
             header,
-            mapper,
+            mapper: Mapper::for_header(&header),
         })
+    }
+
+    pub(crate) fn tick(&mut self, t_cycles: u32) {
+        if let Some(rtc) = self.mapper.mbc_mut().rtc_mut() {
+            rtc.tick(t_cycles);
+        }
+    }
+
+    pub(crate) fn rtc_state(&self) -> Option<RtcState> {
+        self.mapper.mbc().rtc().map(Rtc::state)
+    }
+
+    pub(crate) fn set_rtc_state(&mut self, state: RtcState) {
+        if let Some(rtc) = self.mapper.mbc_mut().rtc_mut() {
+            rtc.set_state(state);
+        }
+    }
+
+    pub(crate) fn advance_rtc(&mut self, seconds: u64) {
+        if let Some(rtc) = self.mapper.mbc_mut().rtc_mut() {
+            rtc.advance_seconds(seconds);
+        }
     }
 
     pub(crate) fn read(&self, address: u16) -> u8 {
         if address <= ROM_END {
-            return match &self.mapper {
-                Mapper::RomOnly => self
-                    .rom
-                    .get(usize::from(address))
-                    .copied()
-                    .unwrap_or(OPEN_BUS),
-                Mapper::Mbc1(mbc1) => mbc1.read_rom(&self.rom, address),
-            };
+            return self.mapper.mbc().read_rom(&self.rom, address);
         }
-
         if (RAM_START..=RAM_END).contains(&address) {
-            let ram = self.ram();
-            return match &self.mapper {
-                Mapper::RomOnly => {
-                    if ram.is_empty() {
-                        OPEN_BUS
-                    } else {
-                        let offset = usize::from(address - RAM_START) & (ram.len() - 1);
-                        ram.get(offset).copied().unwrap_or(OPEN_BUS)
-                    }
-                }
-                Mapper::Mbc1(mbc1) => mbc1.read_ram(ram, address),
-            };
+            return self.mapper.mbc().read_ram(self.ram(), address);
         }
-
         OPEN_BUS
     }
 
     pub(crate) fn write(&mut self, address: u16, value: u8) {
+        let mbc = self.mapper.mbc_mut();
         if address <= ROM_END {
-            if let Mapper::Mbc1(mbc1) = &mut self.mapper {
-                mbc1.write_register(address, value);
-            }
-            return;
-        }
-
-        if (RAM_START..=RAM_END).contains(&address) {
-            let ram = &mut self.ram[..self.header.ram_size()];
-            match &self.mapper {
-                Mapper::RomOnly => {
-                    if !ram.is_empty() {
-                        let offset = usize::from(address - RAM_START) & (ram.len() - 1);
-                        if let Some(slot) = ram.get_mut(offset) {
-                            *slot = value;
-                        }
-                    }
-                }
-                Mapper::Mbc1(mbc1) => mbc1.write_ram(ram, address, value),
-            }
+            mbc.write_register(address, value);
+        } else if (RAM_START..=RAM_END).contains(&address) {
+            mbc.write_ram(&mut self.ram[..self.header.ram_size()], address, value);
         }
     }
 

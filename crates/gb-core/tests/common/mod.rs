@@ -5,9 +5,13 @@ use std::path::PathBuf;
 use gb_core::video::{DMG_SHADES, Pixel, SCREEN_HEIGHT, SCREEN_WIDTH, VideoSink};
 use gb_core::{CartridgeHeader, GameBoy};
 
+#[allow(dead_code)]
 pub const T_CYCLES_PER_SECOND: u64 = 4_194_304;
 const REFERENCE_GRAY_LEVELS: [u8; 4] = [255, 170, 85, 0];
 const SAMPLE_RATE: u32 = 48_000;
+const HEADER_CHECKSUM_START: usize = 0x0134;
+const HEADER_CHECKSUM_END: usize = 0x014C;
+const HEADER_CHECKSUM_ADDR: usize = 0x014D;
 
 fn test_rom_path(relative: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -32,6 +36,15 @@ pub fn game_boy(rom: Vec<u8>) -> GameBoy<Vec<u8>, Vec<u8>> {
     let header = CartridgeHeader::parse(&rom).expect("parse cartridge header");
     let ram = vec![0u8; header.ram_size()];
     GameBoy::new(rom, ram, SAMPLE_RATE).expect("construct GameBoy")
+}
+
+#[allow(dead_code)]
+pub fn write_header_checksum(rom: &mut [u8]) {
+    rom[HEADER_CHECKSUM_ADDR] = rom[HEADER_CHECKSUM_START..=HEADER_CHECKSUM_END]
+        .iter()
+        .fold(0u8, |checksum, &byte| {
+            checksum.wrapping_sub(byte).wrapping_sub(1)
+        });
 }
 
 #[allow(dead_code)]

@@ -1,6 +1,6 @@
 ---
 tags: [hardware, cartridge, mapper, mbc1]
-updated: 2026-12-14
+updated: 2026-12-16
 ---
 
 # MBC1
@@ -47,8 +47,8 @@ Banks are 8 KiB. When RAM is disabled or absent, reads return 0xFF and writes ar
 
 - MBC1M multicart wiring (alternative bit routing) is not detected (a review finding rejected for M1, known gap).
 - Battery persistence is the host's job: `GameBoy::cartridge_ram()` exposes the slice.
-- Other mappers: MBC2, MBC3 with RTC, MBC5 at M7 ([[Roadmap]]).
+- Other mappers: [[MBC2]], [[MBC3]] (with [[RTC]]) and [[MBC5]] (M7).
 
 ## Coverage
 
-All twelve blargg `cpu_instrs` ROMs use MBC1, so ROM banking is exercised; MBC1 RAM has no test coverage.
+All twelve blargg `cpu_instrs` ROMs use MBC1 without RAM. Since M7 the twelve mooneye `emulator-only/mbc1` ROMs (`bits_bank1`, `bits_bank2`, `bits_mode`, `bits_ramg`, `ram_64kb`, `ram_256kb`, `rom_512kb`, `rom_1Mb`, `rom_2Mb`, `rom_4Mb`, `rom_8Mb`, `rom_16Mb`) pass, so RAM banking and the mode bits are covered ([[Test results]]). M7 also moved MBC1 onto the shared `Mbc` trait ([[cartridge module]]); behaviour is unchanged.

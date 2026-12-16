@@ -55,7 +55,7 @@ Directories seen in the collection on 2026-12-14: `blargg`, `mooneye-test-suite`
 
 ## mooneye (acceptance)
 
-- `tests/mooneye.rs` runs ROMs from `mooneye-test-suite/acceptance/` in four tests and collects failures into
+- `tests/mooneye.rs` runs ROMs from `mooneye-test-suite/acceptance/` in seven tests (since M7 with a base directory per suite) and collects failures into
   one assertion naming the failed ROMs:
   - `timer`: the 13 ROMs `timer/div_write`, `rapid_toggle`, `tim00`, `tim00_div_trigger`, `tim01`,
     `tim01_div_trigger`, `tim10`, `tim10_div_trigger`, `tim11`, `tim11_div_trigger`, `tima_reload`,
@@ -71,10 +71,35 @@ Directories seen in the collection on 2026-12-14: `blargg`, `mooneye-test-suite`
     `ppu/intr_2_mode0_timing`, `ppu/intr_2_mode3_timing`, `ppu/intr_2_oam_ok_timing`, `ppu/stat_irq_blocking`,
     `ppu/stat_lyc_onoff`, `ppu/vblank_stat_intr-GS`. Not included because they still fail and are not required:
     `ppu/intr_2_mode0_timing_sprites`, `ppu/lcdon_timing-GS`, `ppu/lcdon_write_timing-GS`.
-  - `oam_dma`: `oam_dma/basic`, `oam_dma/reg_read`, `oam_dma_restart`, `oam_dma_start`, `oam_dma_timing`.
+  - `oam_dma`: `oam_dma/basic`, `oam_dma/reg_read`, `oam_dma_restart`, `oam_dma_start`, `oam_dma_timing` and, since M7, `oam_dma/sources-GS` (it needs MBC5).
 - Judged by the serial port, not by a register signature: the ROM passes when the last six serial bytes are
   3, 5, 8, 13, 21, 34 and fails when they are 0x42 six times. The limit is 120 s of emulated time per ROM.
   (`docs/ARCHITECTURE.md` now states the same: the Fibonacci signature sent over the serial port.)
+
+## Mapper suites (M7)
+
+Test ROM sources: the mooneye test suite's `emulator-only` directory, `mbc3-tester` and `rtc3test`, all from the
+pinned test ROM collection (see "Sources and pins" above). Judged as before: mooneye by the serial signature, the
+screenshot ROMs by frame comparison.
+
+- `tests/mooneye.rs`, base `mooneye-test-suite/emulator-only/...`:
+  - `mbc1` (12 ROMs): `bits_bank1`, `bits_bank2`, `bits_mode`, `bits_ramg`, `ram_64kb`, `ram_256kb`, `rom_512kb`,
+    `rom_1Mb`, `rom_2Mb`, `rom_4Mb`, `rom_8Mb`, `rom_16Mb` ([[MBC1]]).
+  - `mbc2` (7 ROMs): `bits_ramg`, `bits_romb`, `bits_unused`, `ram`, `rom_512kb`, `rom_1Mb`, `rom_2Mb` ([[MBC2]]).
+  - `mbc5` (8 ROMs): `rom_512kb`, `rom_1Mb`, `rom_2Mb`, `rom_4Mb`, `rom_8Mb`, `rom_16Mb`, `rom_32Mb`, `rom_64Mb`
+    ([[MBC5]]).
+- `tests/screenshots.rs::mbc3_tester`: `mbc3-tester/mbc3-tester.gb` against `mbc3-tester-dmg.png` ([[MBC3]]).
+- `tests/rtc.rs` (new): `rtc3test_basic`, `rtc3test_range` and `rtc3test_sub_second_writes` run `rtc3test/rtc3test.gb`.
+  The harness (`run_rtc3test`) skips 30 frames to the menu, presses Down the needed number of times (0, 1 and 2),
+  presses A, then runs frames for up to 15, 10 and 28 emulated seconds until the screen equals `rtc3test-basic-tests-dmg.png`,
+  `rtc3test-range-tests-dmg.png` and `rtc3test-sub-second-writes-dmg.png` ([[RTC]]).
+  `advance_rtc_public_api` builds a 32 KiB MBC3 + timer ROM in memory, sets a clock, calls `advance_rtc` for a day,
+  an hour, a minute and a second, then for 411 days (the day counter wraps to 0 with the carry flag set) and checks
+  that a halted clock does not advance.
+- `tests/common/mod.rs` gained `write_header_checksum` for ROMs built in tests; `tests/audio.rs` and
+  `tests/joypad.rs` now use it instead of private copies.
+- `apps/gb-desktop`: battery footer tests ([[gb-desktop battery module]]) and the emulator RTC round-trip test
+  ([[gb-desktop emulator module]]).
 
 ## blargg dmg_sound (M6)
 
@@ -148,7 +173,6 @@ script when a file is missing), `game_boy(rom)` (parses the header, allocates th
 
 | Milestone | Suite | Judged by |
 | --- | --- | --- |
-| M7 | mooneye `oam_dma/sources-GS` (needs MBC5) | mooneye serial signature |
 | M11 | `cgb-acid2` | frame compared with the reference image (the M3 screenshot harness can be reused) |
 
 The image comparison is exact on DMG shade indices. The three failing ppu ROMs (`intr_2_mode0_timing_sprites`,
@@ -165,6 +189,7 @@ cargo test -p gb-core --test mooneye
 cargo test -p gb-core --test joypad
 cargo test -p gb-core --test screenshots
 cargo test -p gb-core --test audio
+cargo test -p gb-core --test rtc
 cargo test -p gb-desktop
 cargo test -p gb-core sm83_single_step_tests
 ```

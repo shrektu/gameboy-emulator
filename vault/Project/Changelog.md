@@ -8,10 +8,49 @@ updated: 2026-12-16
 Part of [[Home]]. One entry per commit, newest first: what changed and why, linked to the notes it touched.
 Rule: every commit adds an entry here (see [[Development]]).
 
-## Unreleased (feature/m6-apu) — M6
+## Unreleased — M7
 
-Milestone M6 ([[Roadmap]]): the APU and audio-paced desktop. Implemented on 2026-12-16, uncommitted when this
-entry was written.
+Milestone M7 ([[Roadmap]]): the MBC2, MBC3 (with RTC) and MBC5 mappers. Implemented on 2026-12-16 on
+`feature/m7-mbc`, uncommitted when this entry was written.
+
+- New mappers ([[cartridge module]]): [[MBC2]] (types 0x05, 0x06; built-in 512 half-byte RAM, address bit 8 selects
+  the register), [[MBC3]] (types 0x0F to 0x13; MBC30 is detected when the ROM is larger than 2 MiB or the RAM larger than
+  32 KiB, and then both bank registers widen: ROM 8 bits, RAM 3 bits) and [[MBC5]]
+  (types 0x19 to 0x1E; 9-bit ROM bank, bank 0 allowed, RAM enable only on exactly 0x0A, rumble masks RAM bank bit 3).
+- Real-time clock ([[RTC]], [[ADR-0011 RTC on emulated time and BGB footer saves]]): `cartridge/rtc.rs` with one
+  clock step per 128 T-cycles (32,768 Hz), latch on 0x00 then 0x01, halt, a 9-bit day counter with carry, a seconds
+  write that resets the sub-second counter, rollover at the register width. The bus ticks the cartridge every
+  M-cycle; public API `GameBoy::rtc()`, `set_rtc(state)`, `advance_rtc(seconds)` and the public `RtcState` and
+  `RTC_REGISTER_COUNT` ([[machine module]], [[bus module]]).
+- Header validation ([[Cartridge header]]): the per-type `match` became a `MapperLimits::for_type` table with a
+  maximum ROM size code and a `RamRule` per type (MBC2 RAM is always 512 bytes and the RAM code must be 0; MBC3
+  codes 0 to 3 and 5; MBC5 + RAM up to code 5; rumble + RAM every code except 4); types without RAM in the name
+  ignore the RAM code; new public `CartridgeHeader::has_rtc`.
+- Shared `Mbc` trait refactor: `cartridge/banking.rs` defines the `Mbc` trait and shared helpers
+  (`rom_bank_mask`, `ram_enable_requested`, `non_zero_bank`, `read_switchable_rom`, banked RAM access); the ROM-only
+  cartridge (`rom_only.rs`) and MBC1 moved onto it with unchanged behaviour; `Mapper` is an enum of the five
+  mappers selected by `Mapper::for_header`. Recipe: "How to add a mapper" in [[cartridge module]].
+- Desktop ([[gb-desktop battery module]], [[gb-desktop emulator module]]): the MBC3 clock is saved after the RAM in
+  the 48-byte BGB/VBA-M footer (5 current and 5 latched u32 little endian registers and a u64 Unix timestamp; the
+  44-byte form with a u32 timestamp is also read; save length RAM, RAM + 44 or RAM + 48). On load the clock is
+  advanced by the elapsed time (saturating); it is saved every 60 s (`RTC_SAVE_INTERVAL`) and forced on the running-to-paused
+  transition and on exit (a repeated pause request while already paused saves nothing, because it would write the
+  pause-start clock with a fresh timestamp); `PauseState` adds the paused time (with the sub-second remainder) unless the clock is halted.
+- Tests ([[Test suites]], [[Test results]]): mooneye `emulator-only` `mbc1` (12 ROMs), `mbc2` (7) and `mbc5` (8);
+  the `mbc3-tester` screenshot; `tests/rtc.rs` with `rtc3test` basic, range and sub-second writes and the
+  `advance_rtc_public_api` test; desktop footer and RTC round-trip tests; `write_header_checksum` shared in
+  `tests/common/mod.rs`. The mooneye `oam_dma/sources-GS` ROM, listed for M7 in the roadmap, is now in the
+  `oam_dma` test of `tests/mooneye.rs` (it needs MBC5) and passes.
+- Sources: Pan Docs and the gbdev wiki; GPL emulators are behaviour references only ([[Licence hygiene]]).
+- Vault updated for M7: new notes [[MBC2]], [[MBC3]], [[MBC5]], [[RTC]], [[ADR-0011 RTC on emulated time and BGB footer saves]];
+  changed [[Cartridge header]], [[MBC1]], [[cartridge module]], [[bus module]], [[machine module]],
+  [[gb-desktop battery module]], [[gb-desktop emulator module]], [[Test suites]], [[Test results]], [[Roadmap]],
+  [[Home]], [[gb-core overview]].
+
+## 2026-12-16 — M6 (PR #6, merge 8785114)
+
+Milestone M6 ([[Roadmap]]): the APU and audio-paced desktop. Implemented on 2026-12-16; merged into `master` as
+PR #6 (merge commit `8785114`).
 
 - APU in `gb-core` ([[apu module]], [[APU]]): square 1 with sweep, square 2, wave and noise channels; `Envelope`
   and `LengthCounter` shared by the channels; the frame sequencer at 512 Hz is driven by the timer's DIV bit-12

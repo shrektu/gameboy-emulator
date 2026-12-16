@@ -10,8 +10,8 @@ made, what the tests say, and what is still missing. Every commit updates the [[
 touches (see [[Development]]). Code carries no comments, so the explanations live here and in `docs/`.
 
 Current state (2026-12-16): M0 to M3 and M5 merged (PR #1, #2, #3 and #5); M4 (speed measurement) is
-deferred until dev boards exist; M6 (APU and audio) is implemented on `feature/m6-apu` and pending merge; next
-is M7 (more mappers). See [[Roadmap]].
+deferred until dev boards exist; M6 (APU and audio) merged as PR #6; M7 (MBC2, MBC3 with RTC, MBC5) is
+implemented on `feature/m7-mbc` and pending merge. See [[Roadmap]].
 
 ## Project
 
@@ -32,6 +32,7 @@ is M7 (more mappers). See [[Roadmap]].
 - [[ADR-0008 HALT exit without an extra fetch cycle]] - why a halted CPU reads the opcode every M-cycle.
 - [[ADR-0009 Wall-clock pacing until the APU exists]] - how the desktop app was paced in M5 (pacing superseded in M6).
 - [[ADR-0010 APU catch-up model and audio-governed wall-clock pacing]] - the APU model and the desktop audio pacing.
+- [[ADR-0011 RTC on emulated time and BGB footer saves]] - the clock counts emulated time; desktop saves use the BGB/VBA-M footer.
 
 ## Hardware reference (as this project models it)
 
@@ -40,6 +41,10 @@ is M7 (more mappers). See [[Roadmap]].
 - [[Interrupts]] - IF, IE, the five sources, vectors and priority, sampling during the fetch.
 - [[Cartridge header]] - header fields, checksum, ROM and RAM size codes.
 - [[MBC1]] - the mapper: registers, banking modes, wrapping.
+- [[MBC2]] - built-in 512 half-byte RAM, register select by address bit 8.
+- [[MBC3]] - banking, RAM or RTC select, MBC30 sizing.
+- [[MBC5]] - 9-bit ROM bank, rumble masks.
+- [[RTC]] - the MBC3 real-time clock: 32,768 Hz steps, latch, halt, day counter.
 - [[Timer]] - the 16-bit counter, DIV, TIMA, falling-edge rule, the reload cycle.
 - [[Serial port]] - SB and SC, the transfer as modelled, how test ROMs print.
 - [[APU]] - registers, frame sequencer, channels, DMG quirks, mixing.
@@ -54,7 +59,7 @@ is M7 (more mappers). See [[Roadmap]].
 - [[machine module]] - `GameBoy`, the entry point (`step`, `run_frame`, `skip_frame`, `set_buttons`).
 - [[cpu module]] - interpreter, `Bus` trait, ALU, CB prefix.
 - [[bus module]] - `SystemBus`, memory map dispatch, per-M-cycle ticking.
-- [[cartridge module]] - header parsing, `Cartridge`, MBC1 mapper.
+- [[cartridge module]] - header parsing, `Cartridge`, the `Mbc` trait and the mappers, RTC wiring.
 - [[timer module]] - `Timer`.
 - [[serial module]] - `Serial`.
 - [[ppu module]] - `ppu/mod.rs` state machine and `ppu/render.rs` renderer.

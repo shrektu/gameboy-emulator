@@ -1,7 +1,7 @@
 use core::ops::{Deref, DerefMut};
 
 use crate::apu::Apu;
-use crate::cartridge::{Cartridge, RAM_END, RAM_START, ROM_END};
+use crate::cartridge::{Cartridge, RAM_END, RAM_START, ROM_END, RtcState};
 use crate::cpu::Bus;
 use crate::dma::Dma;
 use crate::interrupts::{Interrupt, InterruptController};
@@ -95,6 +95,18 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
         self.cartridge.ram()
     }
 
+    pub(crate) fn rtc(&self) -> Option<RtcState> {
+        self.cartridge.rtc_state()
+    }
+
+    pub(crate) fn set_rtc(&mut self, state: RtcState) {
+        self.cartridge.set_rtc_state(state);
+    }
+
+    pub(crate) fn advance_rtc(&mut self, seconds: u64) {
+        self.cartridge.advance_rtc(seconds);
+    }
+
     pub(crate) fn set_buttons(&mut self, pressed: Buttons) {
         if self.joypad.set_pressed(pressed) {
             self.interrupts.request(Interrupt::JOYPAD);
@@ -132,6 +144,7 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
             self.ppu.write_oam_dma(u16::from(index), byte);
         }
         self.t_cycles = self.t_cycles.wrapping_add(u64::from(T_CYCLES_PER_M_CYCLE));
+        self.cartridge.tick(u32::from(T_CYCLES_PER_M_CYCLE));
         let timer_events = self.timer.tick();
         if timer_events.timer_interrupt {
             self.interrupts.request(Interrupt::TIMER);

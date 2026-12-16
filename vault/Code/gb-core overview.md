@@ -81,8 +81,9 @@ module with only types and conversions; `ppu` imports it for `Pixel` and the sha
 | Item | Kind | Defined in |
 | --- | --- | --- |
 | `GameBoy<R, S>` | struct | `machine.rs` ([[machine module]]) |
-| `CartridgeHeader` | struct, `parse(&[u8])`, `ram_size()`, `has_battery()` | `cartridge/header.rs` (module is private, type re-exported) |
+| `CartridgeHeader` | struct, `parse(&[u8])`, `ram_size()`, `has_battery()`, `has_rtc()` | `cartridge/header.rs` (module is private, type re-exported) |
 | `CartridgeError` | enum, implements `Display` | `cartridge/mod.rs` ([[cartridge module]]) |
+| `RtcState`, `RTC_REGISTER_COUNT`, `GameBoy::rtc`, `set_rtc`, `advance_rtc` | the MBC3 clock state and its host API | `cartridge/rtc.rs`, `machine.rs` ([[RTC]]) |
 | `Buttons` | bitflags, the pressed set passed to `GameBoy::set_buttons` | `joypad.rs` ([[joypad module]]) |
 | `audio` | public module: `AudioSink`, `NullAudio`, `MIN_SAMPLE_RATE`, `MAX_SAMPLE_RATE` | `audio.rs` ([[audio module]]) |
 | `video` | public module: `Pixel`, `SCREEN_WIDTH`, `SCREEN_HEIGHT`, `DMG_SHADES`, `to_rgba8888`, `to_rgb565`, `VideoSink` | `video.rs` ([[video module]]) |
@@ -101,7 +102,7 @@ constructing `GameBoy` (`tests/common/mod.rs` does exactly that).
 | `src/machine.rs` | 105 | [[machine module]] |
 | `src/bus.rs` | 241 | [[bus module]] |
 | `src/cpu/mod.rs`, `registers.rs`, `alu.rs`, `cb.rs`, `instructions.rs`, `tests.rs` | 199, 67, 244, 29, 298, 214 | [[cpu module]] |
-| `src/cartridge/mod.rs`, `header.rs`, `mbc1.rs` | 147, 142, 100 | [[cartridge module]] |
+| `src/cartridge/mod.rs`, `header.rs`, `banking.rs`, `rom_only.rs`, `mbc1.rs`, `mbc2.rs`, `mbc3.rs`, `mbc5.rs`, `rtc.rs` | 192, 215, 88, 22, 83, 64, 113, 74, 267 | [[cartridge module]] |
 | `src/timer.rs` | 134 | [[timer module]] |
 | `src/serial.rs` | 64 | [[serial module]] |
 | `src/ppu/mod.rs`, `src/ppu/render.rs` | 476, 186 | [[ppu module]] |
@@ -117,8 +118,8 @@ Line counts are as of the M6 work (uncommitted); they are a size hint, not a con
 
 ## Planned pieces not yet present
 
-All modules of the architecture table exist since M6. Still missing: the mappers MBC2, MBC3 and MBC5 (M7) and the
-CGB pieces (M11). See [[ADR-0005 No framebuffer in the core]]
+All modules of the architecture table exist since M6 and the MBC2, MBC3 and MBC5 mappers since M7. Still missing:
+the CGB pieces (M11) and special mappers (MBC6, MBC7, HuC). See [[ADR-0005 No framebuffer in the core]]
 and [[Roadmap]].
 
 ## Conventions

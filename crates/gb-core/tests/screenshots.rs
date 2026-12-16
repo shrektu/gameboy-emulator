@@ -47,6 +47,14 @@ fn blargg_mem_timing_2() {
 }
 
 #[test]
+fn mbc3_tester() {
+    assert_screenshot(
+        "mbc3-tester/mbc3-tester.gb",
+        "mbc3-tester/mbc3-tester-dmg.png",
+    );
+}
+
+#[test]
 fn skip_frame_keeps_state() {
     let mut gb = common::game_boy(common::load_rom("dmg-acid2/dmg-acid2.gb"));
     let reference = common::load_reference_png("dmg-acid2/dmg-acid2-dmg.png");

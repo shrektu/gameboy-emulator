@@ -19,7 +19,7 @@ vault. M1, M2 and M3 are merged (PR #1, #2, #3).
 | blargg mem_timing | Pass | 4 of 4: three individual ROMs and the combined ROM (new in M2) |
 | mooneye timer | Pass | 13 of 13 (9 passed before M2, the TIMA reload ROMs need the M2 timer) |
 | mooneye interrupts and instruction timing | Pass | 32 ROMs, list in `tests/mooneye.rs` ([[Test suites]]), including `interrupts/ie_push`, `di_timing-GS` and `halt_ime1_timing2-GS` (the last two moved here from the Not targeted rows when M3 fixed VBlank timing and the HALT exit) |
-| mooneye OAM DMA | Pass | 5 of 5 |
+| mooneye OAM DMA | Pass | 6 of 6 since M7 (5 from M2 plus `oam_dma/sources-GS`) |
 | joypad (own ROMs) | Pass | 3 of 3 |
 | mooneye ppu | Pass | 9 of 9 (new in M3): `hblank_ly_scx_timing-GS`, `intr_1_2_timing-GS`, `intr_2_0_timing`, `intr_2_mode0_timing`, `intr_2_mode3_timing`, `intr_2_oam_ok_timing`, `stat_irq_blocking`, `stat_lyc_onoff`, `vblank_stat_intr-GS` |
 | mooneye ppu (not required) | Fail | `ppu/intr_2_mode0_timing_sprites`, `ppu/lcdon_timing-GS`, `ppu/lcdon_write_timing-GS` |
@@ -27,7 +27,13 @@ vault. M1, M2 and M3 are merged (PR #1, #2, #3).
 | screenshot blargg halt_bug | Pass | matches at frame 104 |
 | screenshot blargg mem_timing-2 | Pass | matches at frame 164 |
 | `skip_frame` test | Pass | 60 skipped frames then a rendered frame equals the dmg-acid2 reference |
-| mooneye `oam_dma/sources-GS` | Not targeted | needs MBC5, moved to M7 |
+| mooneye `oam_dma/sources-GS` | Pass | needs MBC5; added to the `oam_dma` test in M7 |
+| mooneye emulator-only mbc1 | Pass | 12 of 12 (new in M7) |
+| mooneye emulator-only mbc2 | Pass | 7 of 7 (new in M7) |
+| mooneye emulator-only mbc5 | Pass | 8 of 8 (new in M7) |
+| screenshot mbc3-tester | Pass | matches the DMG reference (new in M7) |
+| rtc3test basic, range, sub-second writes | Pass | 3 of 3 screens (new in M7) |
+| `advance_rtc` API test | Pass | `tests/rtc.rs` (new in M7) |
 | mooneye `boot_div-*`, `boot_hwio-*`, `boot_regs` for dmg0, mgb, sgb | Not targeted | APU register reads (M6) or other models; the core models the DMG ABC post-boot state |
 | blargg dmg_sound | Pass | 12 of 12 (`01-registers` to `12-wave write while on`) through the cartridge-RAM result runner (new in M6) |
 | audio tests (`tests/audio.rs`) | Pass | silence exactly zero, about 803 samples per frame at 48 kHz, DAC decay (new in M6) |
@@ -64,6 +70,12 @@ As reported for `feature/m6-apu` (2026-12-16; the tests were not re-run while up
 automatic test and no manual listening result is recorded; the previous manual check covered only the picture.
 Review: 13 Codex rounds.
 
+## M7 (mappers and RTC)
+
+As reported for `feature/m7-mbc` (2026-12-16, uncommitted; the tests were not re-run while updating this
+vault): the mapper suites, `rtc3test`, `mbc3-tester` and the desktop RTC tests listed above pass. The desktop
+RTC footer is tested only by unit tests; no manual check with another emulator's save is recorded.
+
 ## Speed measurement
 
 Measured at M1 (before the M2 and M3 changes; not repeated since, and the M3 renderer now adds pixel work): combined `cpu_instrs.gb` on the development PC, release build: 53.48 s of emulated time finished in 0.49 s,
@@ -95,3 +107,4 @@ works as a whole, see [[Development]]).
 - 2026-12-15: M3 suites added (mooneye `ppu` suite, `di_timing-GS`, `halt_ime1_timing2-GS`, screenshot tests); all required ones pass.
 - 2026-12-15: M5 added two `gb-desktop` unit tests; manual check of the app passed (dmg-acid2 picture correct).
 - 2026-12-16: M6 added blargg `dmg_sound` 01-12 and `tests/audio.rs`; all pass.
+- 2026-12-16: M7 added the mooneye mbc1, mbc2 and mbc5 suites, `mbc3-tester`, `rtc3test` and the RTC API test; all pass.

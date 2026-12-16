@@ -24,6 +24,9 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
     pub fn take_serial_output(&mut self) -> Option<u8>;
     pub fn cartridge_ram(&self) -> &[u8];
     pub fn set_buttons(&mut self, pressed: Buttons);
+    pub fn rtc(&self) -> Option<RtcState>;
+    pub fn set_rtc(&mut self, state: RtcState);
+    pub fn advance_rtc(&mut self, seconds: u64);
 }
 ```
 
@@ -50,6 +53,12 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
   drains it after every `step`.
 - `set_buttons(pressed: Buttons)` replaces the pressed set; the JOYPAD interrupt follows the line-edge rule
   ([[joypad module]], [[Joypad]]).
+- `rtc()` returns the real-time clock state of an MBC3 + timer cartridge and `None` otherwise; `set_rtc(state)`
+  replaces it (masked, sub-second remainder cleared); `advance_rtc(seconds)` adds real time that passed while the
+  emulator was not running and does nothing while the clock is halted. The core counts only emulated time: the bus
+  ticks the clock every M-cycle and the machine never reads a wall clock ([[RTC]],
+  [[ADR-0011 RTC on emulated time and BGB footer saves]]). `RtcState` and `RTC_REGISTER_COUNT` are public
+  (re-exported from `lib.rs`).
 - `cartridge_ram` returns the first `ram_size` bytes of the RAM buffer, for saving a battery RAM.
 
 ## Generics

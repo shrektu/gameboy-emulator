@@ -6,8 +6,6 @@ use gb_core::Buttons;
 const ROM_SIZE: usize = 32 * 1024;
 const JOYPAD_VECTOR: u16 = 0x0060;
 const ENTRY_POINT: u16 = 0x0100;
-const HEADER_CHECKSUM_START: usize = 0x0134;
-const HEADER_CHECKSUM: usize = 0x014D;
 const PROGRAM_START: u16 = 0x0150;
 const SEND_ADDR: u16 = 0x0200;
 const SEND_LO: u8 = SEND_ADDR.to_le_bytes()[0];
@@ -35,11 +33,7 @@ fn build_rom(program: &[u8], joypad_handler: &[u8]) -> Vec<u8> {
     place(&mut rom, PROGRAM_START, program);
     place(&mut rom, SEND_ADDR, &SEND_SUBROUTINE);
 
-    let mut checksum: u8 = 0;
-    for &byte in &rom[HEADER_CHECKSUM_START..HEADER_CHECKSUM] {
-        checksum = checksum.wrapping_sub(byte).wrapping_sub(1);
-    }
-    rom[HEADER_CHECKSUM] = checksum;
+    common::write_header_checksum(&mut rom);
     rom
 }
 
