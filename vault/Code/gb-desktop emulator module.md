@@ -5,7 +5,7 @@ updated: 2026-12-17
 
 # gb-desktop emulator module
 
-Part of [[Home]]; see [[gb-desktop overview]]. File: `apps/gb-desktop/src/emulator.rs` (282 lines). Since M9 the thread itself is in [[gb-desktop session module]].
+Part of [[Home]]; see [[gb-desktop overview]]. File: `apps/gb-desktop/src/emulator.rs` (299 lines). Since M9 the thread itself is in [[gb-desktop session module]].
 
 ## Responsibility
 
@@ -15,7 +15,7 @@ Start the emulator thread and give the UI a handle to it; the thread (pacing, au
 
 ## Types
 
-- `Command { SetButtons(Buttons), SetPaused(bool), Stop }`.
+- `Command { SetButtons(Buttons), SetPaused(bool), Debug(DebugCommand), Stop }` (defined in `session.rs`).
 - `StartError { Io(std::io::Error), Cartridge(CartridgeError) }` with a `Display` ("failed to read ROM: ..." or
   "invalid ROM: ...").
 - `BatteryState { path, autosave: AutoSave, warning }`: `maybe_save(gb, origin)` saves when `AutoSave::due` says so,
@@ -24,7 +24,7 @@ Start the emulator thread and give the UI a handle to it; the thread (pacing, au
   `AutoSave::saved`.
 - From `gb-host`: `RgbaVideoSink` and `FRAME_BYTE_LEN`, `AutoSave`, `PauseState`, `restore_rtc`.
 - `EmulatorHandle { tx, frame, save_warning, join }`: `start(rom_path, ctx: Option<egui::Context>)`,
-  `save_warning()`, `set_buttons`, `set_paused`, `copy_frame(&mut Vec<u8>)`, `stop() -> Option<String>` (sends
+  `save_warning()`, `set_buttons`, `set_paused`, `copy_frame(&mut Vec<u8>)`, `debug_command(DebugCommand)` and `debug_snapshot() -> Option<Arc<DebugSnapshot>>` (M9; the snapshot is shared through `UiLink`, [[gb-desktop debugger overview]]), `stop() -> Option<String>` (sends
   `Stop`, joins the thread, returns the last warning). `Drop` calls `stop`.
 
 ## start

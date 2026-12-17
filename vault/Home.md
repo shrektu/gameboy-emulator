@@ -10,7 +10,7 @@ made, what the tests say, and what is still missing. Every commit updates the [[
 touches (see [[Development]]). Code carries no comments, so the explanations live here and in `docs/`.
 
 Current state (2026-12-17): M0 to M3 and M5 to M7 are merged (PR #1 to #3 and #5 to #7); M4 (speed measurement) is
-deferred until dev boards exist; M8 (browser build) is implemented on `feature/m8-browser` and pending merge. See
+deferred until dev boards exist; M8 (browser build) and M9 PR 1 of 3 are merged (PR #8, PR #9); M9 PR 2 of 3 (the debugger window) is implemented. See
 [[Roadmap]].
 
 ## Project
@@ -73,14 +73,18 @@ deferred until dev boards exist; M8 (browser build) is implemented on `feature/m
 
 ## Code (crates/gb-host)
 
-- [[gb-host overview]] - code shared by the desktop and browser hosts: save format, autosave, pause clock, RGBA frame.
+- [[gb-host overview]] - code shared by the desktop and browser hosts: save format, autosave, pause clock, RGBA frame with `render_until`.
 
 ## Code (apps/gb-desktop)
 
 - [[gb-desktop overview]] - crate layout, threads, data flow between the UI and the emulation thread.
 - [[gb-desktop app module]] - `GbApp`: window, menus, drag-and-drop, texture.
 - [[gb-desktop emulator module]] - `EmulatorHandle` and the start-up code.
-- [[gb-desktop session module]] - the emulation thread: commands, pacing, battery and audio state.
+- [[gb-desktop session module]] - the emulation thread: commands, pacing, battery and audio state, debugger commands.
+- [[gb-desktop debugger overview]] - the debugger window: layout, snapshot flow, known limitations.
+- [[gb-desktop debugger control module]] - stop rules on the emulator thread.
+- [[gb-desktop debugger disassembly module]] - the wrapper over `gb-disass-rs`.
+- [[gb-desktop debugger window module]] - the second window, its toolbar and panels.
 - [[gb-desktop input module]] - keyboard and gamepad bindings.
 - [[gb-desktop battery module]] - `.sav` load and store.
 - [[gb-desktop audio module]] - cpal output, ring buffer, audio-queue pacing.
@@ -110,3 +114,4 @@ deferred until dev boards exist; M8 (browser build) is implemented on `feature/m
 ## Workflow
 
 - [[Development]] - commands, CI, branch model, keeping this vault current.
+- [[Using the debugger]] - opening the debugger window, the keys, breakpoints and the go-to fields.

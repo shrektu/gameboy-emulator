@@ -12,7 +12,7 @@ covers the browser; the desktop stack is in `docs/ARCHITECTURE.md`.
 
 ## Dependencies and rules
 
-- `gb-core` and `gb-host` by path, `eframe` 0.38, `gilrs` 0.11, `rfd` 0.18 ([[Toolchain and crates]]). It never depends
+- `gb-core` and `gb-host` by path, `eframe` 0.38, `gilrs` 0.11, `rfd` 0.18, `gb-disass-rs` 2.1.3 (M9, [[gb-desktop debugger disassembly module]]) ([[Toolchain and crates]]). It never depends
   on another host; what it shares with the browser host is in [[gb-host overview]]. `cpal` 0.18 and `rtrb` 0.4 for audio since M6.
 - Same workspace lints as the core (`unsafe_code = "forbid"`, clippy `all`). The CI job installs `libudev-dev`
   for gilrs ([[Development]]).
@@ -21,10 +21,12 @@ covers the browser; the desktop stack is in `docs/ARCHITECTURE.md`.
 
 | File | Lines | Note |
 | --- | --- | --- |
-| `src/main.rs` | 28 | entry point: first command-line argument is an optional ROM path; opens a window sized for 4x scale |
-| `src/app.rs` | 204 | [[gb-desktop app module]]: window, menus, texture, drag-and-drop |
-| `src/emulator.rs` | 282 | [[gb-desktop emulator module]]: `EmulatorHandle` and the start-up code |
-| `src/session.rs` | 365 | [[gb-desktop session module]]: the emulation thread, commands, pacing, battery and audio state |
+| `src/main.rs` | 30 | entry point: first command-line argument is an optional ROM path; opens a window sized for 4x scale |
+| `src/app.rs` | 249 | [[gb-desktop app module]]: window, menus, texture, drag-and-drop, the debugger window's lifecycle |
+| `src/emulator.rs` | 299 | [[gb-desktop emulator module]]: `EmulatorHandle` and the start-up code |
+| `src/session.rs` | 411 | [[gb-desktop session module]]: the emulation thread, commands, pacing, battery and audio state |
+| `src/session/debug.rs` | 82 | `impl Session`: the debugger commands ([[gb-desktop debugger overview]]) |
+| `src/debugger/` | 10 files | the debugger window, stop rules and disassembly ([[gb-desktop debugger overview]]) |
 | `src/audio.rs` | 271 | [[gb-desktop audio module]]: cpal output and ring buffer |
 | `src/input.rs` | 99 | [[gb-desktop input module]]: keyboard and gamepad to `Buttons` |
 | `src/battery.rs` | 211 | [[gb-desktop battery module]]: `.sav` files |
@@ -42,10 +44,11 @@ graph LR
     core[gb-core GameBoy]
     disk[(.sav file)]
     input -->|Buttons| ui
-    ui -->|Command: SetButtons, SetPaused, Stop| emu
+    ui -->|Command: SetButtons, SetPaused, Debug, Stop| emu
     emu --> core
     core -->|VideoSink lines| emu
     emu -->|RGBA frame in Arc Mutex| ui
+    emu -->|DebugSnapshot in Arc Mutex, while attached| ui
     emu -->|request_repaint| ui
     emu -->|samples via rtrb ring| cb[cpal callback]
     emu -->|store| disk
@@ -66,8 +69,9 @@ graph LR
 
 ## Features
 
-- Menus: File (Open ROM through rfd with a `gb`/`gbc` filter, Close ROM, Quit), Emulation (Pause/Resume), View
-  (scale 1 to 6, the window is resized to fit).
+- Menus: File (Open ROM through rfd with a `gb`/`gbc` filter, Close ROM, Quit), Emulation (Pause/Resume), Debug
+  (Debugger, enabled with a ROM loaded; opens the second window, [[Using the debugger]]), View (scale 1 to 6, the window
+  is resized to fit).
 - Drag-and-drop of a ROM file; ROM errors (unreadable file, `CartridgeError`) are shown in the window.
 - White picture when the LCD is off; a warning line at the bottom for battery-save problems, also after the ROM
   was closed.
@@ -76,12 +80,12 @@ graph LR
 
 ## Tests
 
-Three unit tests: battery store and load, the emulation thread writing the `.sav` on stop, and the RTC round trip
-([[Test suites]], [[Test results]]). The window itself was not tested automatically.
+Three unit tests: battery store and load, the emulation thread writing the `.sav` on stop, and the RTC round trip;
+since M9 also the debugger tests ([[Test suites]], [[Test results]]). The windows themselves are not tested automatically.
 
 ## Known gaps
 
-- No debugger (M9), no save states (M12), no window-state persistence.
+- No graphics viewer (M9 PR 3), no save states (M12), no window-state persistence. Debugger limits: [[gb-desktop debugger overview]].
 - Review findings rejected as out of scope: two ROMs sharing one `.sav` when they differ only in `.gb` versus
   `.gbc`, two app instances on one ROM, FIFO or device paths, filename length limits, a ROM symlinked to its own
   `.sav`, a gamepad press and release inside one UI frame, one stale frame when the LCD turns off mid-frame.

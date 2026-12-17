@@ -5,7 +5,7 @@ updated: 2026-12-17
 
 # Roadmap
 
-Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2026-12-17 (M0 to M3 and M5 to M7 merged, M4 deferred, M8 implemented on `feature/m8-browser`).
+Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2026-12-17 (M0 to M3, M5 to M8 and M9 PR 1 merged, M4 deferred, M9 PR 2 implemented).
 
 ## Milestones
 
@@ -19,8 +19,8 @@ Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2
 | M5 | Desktop app with video, input and battery saves | (no explicit test criterion in README) | Done: merged into `master` as PR #5 (merge `940bb43`); manual check passed (Sebastian ran the app on dmg-acid2 and the window showed the correct picture); the README ticks M5 |
 | M6 | APU and audio-paced timing | Passes blargg `dmg_sound` | Done: merged into `master` as PR #6 (merge `8785114`, 2026-12-16); blargg `dmg_sound` 01-12 pass; the desktop app plays audio with the audio-governed pacing ([[ADR-0010 APU catch-up model and audio-governed wall-clock pacing]]); the desktop audio itself has no automatic test |
 | M7 | MBC2, MBC3 with RTC, MBC5 | mooneye `oam_dma/sources-GS` (needs MBC5, moved here from M2; covered and passing since M7); otherwise no explicit test criterion in README | Done: merged into `master` as PR #7 (merge `48bc9c9`, 2026-12-16); mooneye mbc1, mbc2 and mbc5 suites, `mbc3-tester` and `rtc3test` pass; `oam_dma/sources-GS` is covered and passes; the desktop app saves the RTC in the BGB/VBA-M footer ([[ADR-0011 RTC on emulated time and BGB footer saves]]) |
-| M8 | Browser build | (no explicit test criterion in README) | Done pending merge: implemented on `feature/m8-browser` (2026-12-17); the page runs ROMs with sound, keyboard, gamepad and battery saves ([[gb-web overview]]); checked with native tests and a headless browser script, not yet played by a person; GitHub Pages deploy deferred until the repository is public |
-| M9 | Debugger in the desktop app | (no explicit test criterion in README) | In progress: three pull requests (core debug API and desktop thread refactor, debugger window, graphics viewer); the first is implemented ([[machine module]], [[gb-desktop session module]]) |
+| M8 | Browser build | (no explicit test criterion in README) | Done: merged into `master` as PR #8 (merge `e3e24db`); the page runs ROMs with sound, keyboard, gamepad and battery saves ([[gb-web overview]]); checked with native tests and a headless browser script, not yet played by a person; GitHub Pages deploy deferred until the repository is public |
+| M9 | Debugger in the desktop app | (no explicit test criterion in README) | In progress: three pull requests. PR 1 (core debug API and desktop thread refactor) merged as PR #9 (merge `f8de162`); PR 2 (the debugger window) is implemented ([[gb-desktop debugger overview]], [[Using the debugger]]); PR 3 (graphics viewer) is not started |
 | M10 | Handheld firmware on a dev board with LCD, I2S audio, SD card and ROM menu | (no explicit test criterion in README) | Not started |
 | M11 | Game Boy Color | Passes `cgb-acid2` | Not started |
 | M12 | Save states and link cable | (no explicit test criterion in README) | Not started |
@@ -137,7 +137,7 @@ not modelled; there is no cross-emulator check of the desktop `.sav` footer.
 
 ## M8 in detail
 
-Implemented on `feature/m8-browser` ([[Changelog]]): the WebAssembly crate and its page ([[gb-web overview]]), and
+Implemented on `feature/m8-browser`, merged as PR #8 ([[Changelog]]): the WebAssembly crate and its page ([[gb-web overview]]), and
 `crates/gb-host` with the code both hosts need ([[gb-host overview]]), which the desktop app now uses too. Decisions:
 [[ADR-0012 Browser pacing audio transport and saves]]. A `web` CI job builds both parts ([[Development]]).
 
@@ -150,6 +150,17 @@ Left open:
 - a person playing a game in a browser; a real gamepad and the left stick have not been tried;
 - touch controls;
 - the GitHub Pages deploy, which waits until the repository is public.
+
+## M9 in detail
+
+Three pull requests ([[Changelog]]):
+
+1. Merged as PR #9 (merge `f8de162`): the debug API in the core (`cpu_state`, `peek`, `run_until`, [[machine module]]) and the
+   move of the desktop emulator thread to `session.rs` ([[gb-desktop session module]]). No visible change.
+2. Implemented: the debugger window of the desktop app, `render_until` in `gb-host` and the `gb-disass-rs` dependency
+   ([[gb-desktop debugger overview]], [[Using the debugger]]). Results in [[Test results]]; known limitations in the
+   overview note; checked by hand on a virtual X display, not on Windows, macOS or a native Wayland session.
+3. Not started: the graphics viewer.
 
 ## Dependency graph
 

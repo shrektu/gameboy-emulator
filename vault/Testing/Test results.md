@@ -78,13 +78,23 @@ RTC footer is tested only by unit tests; no manual check with another emulator's
 
 ## M9 (debug API, PR 1 of 3)
 
-The three tests in `debug_api.rs` pass with the workspace tests, clippy and fmt ([[Test suites]]). Speed check on the
-development PC: no measurable slowdown of `run_frame` on dmg-acid2 and cpu_instrs (best runs 820 against 822 and
-804 against 837 frames per second; noisy).
+Merged as PR #9 (merge `f8de162`). The three tests in `debug_api.rs` pass with the workspace tests, clippy and fmt
+([[Test suites]]). Speed check on the development PC: 12 alternating runs on dmg-acid2, median 528 frames per second on
+`master` and 520 with PR 1, spread 405 to 694 on a busy machine; no measurable slowdown.
+
+## M9 (debugger window, PR 2 of 3)
+
+On `feature/m9-debugger-window` (2026-12-17, not merged): `cargo fmt --all --check`, `cargo clippy --workspace
+--all-targets -- -D warnings`, `cargo test --workspace` and `cargo build -p gb-host --target wasm32-unknown-unknown`
+pass, as reported by the implementer; the new tests ran repeatedly without a failure ([[Test suites]]). The window was
+driven by hand on a virtual X display (Xvfb): menu, F5, F11, F10 on a plain instruction, run one frame, a click to set a
+breakpoint, hitting it twice, removing it, both "Go to" fields, wheel scrolling, a narrow window and closing. Not
+checked: Windows, macOS and a native Wayland session. There is no speed measurement for this PR; detached, a frame
+runs through `render_until` with a callback that never stops, which `render_frame` was already defined as.
 
 ## M8 (browser build)
 
-On `feature/m8-browser` (2026-12-17, uncommitted): `cargo test --workspace` ran in full after the simplification pass
+On `feature/m8-browser` (2026-12-17, merged as PR #8): `cargo test --workspace` ran in full after the simplification pass
 with 0 failures, as reported by the coordinator. That includes the `gb-desktop` tests, the three `gb-host` tests and the
 three native `gb-web` tests. The development machine has no ALSA headers, so the build there uses the pkg-config shim from
 [[Development]]. Review: the Codex loop ended with PASS.

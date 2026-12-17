@@ -33,6 +33,7 @@ browser entries are in use since M5, M6 and M8; the firmware entries are still p
 | rtrb | 0.4 (in use) | lock-free ring buffer between the emulation thread and the audio callback |
 | gilrs | 0.11.2 (0.11 in use; needs libudev headers on Linux) | gamepads |
 | rfd | 0.18 | file dialogs (used by `gb-desktop`) |
+| gb-disass-rs | 2.1.3 (in use in `gb-desktop`, MIT, default features) | the debugger's disassembly ([[gb-desktop debugger disassembly module]]); `yaxpeax-sm83` decoded 0xCA wrongly and `egui_memory_editor` targets an older egui, so neither is used |
 | wasm-bindgen | 0.2.130 (in use in `gb-web`) | browser library |
 | wasm-pack | 0.15.1 (in use, pinned in CI) | builds the wasm package |
 | embassy-rp | 0.10 | RP2350 and RP2040 HAL |

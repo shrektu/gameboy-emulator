@@ -5,7 +5,7 @@ updated: 2026-12-17
 
 # gb-desktop app module
 
-Part of [[Home]]; see [[gb-desktop overview]]. File: `apps/gb-desktop/src/app.rs` (204 lines).
+Part of [[Home]]; see [[gb-desktop overview]]. File: `apps/gb-desktop/src/app.rs` (249 lines).
 
 ## Responsibility
 
@@ -21,7 +21,7 @@ the `EmulatorHandle` ([[gb-desktop emulator module]]). The frame size `FRAME_BYT
   Methods: `new(initial_rom)`, `open_rom(path, ctx)` (closes the current ROM, starts the emulator, clears the
   error, resets the input), `close_rom()` (stops the thread and keeps the returned save warning),
   `handle_dropped_files` (the first dropped file, via `DroppedFile::path()`), `update_texture`,
-  `draw_menu_bar`.
+  `draw_menu_bar`, and for the debugger `toggle_debugger`, `close_debugger` and `show_debugger`.
 - `impl eframe::App`: `ui(&mut self, ui, frame)` and `on_exit(&mut self)`.
 
 ## Behaviour of `ui`
@@ -35,8 +35,13 @@ the `EmulatorHandle` ([[gb-desktop emulator module]]). The frame size `FRAME_BYT
    ROM runs, otherwise the hint "Drop a .gb or .gbc ROM here, or use File -> Open ROM...".
 
 Menu actions: File: Open ROM (rfd file dialog on the UI thread, filter `gb` and `gbc`), Close ROM (disabled
-without a ROM), Quit (viewport close command). Emulation: Pause or Resume (sends `SetPaused`). View: choosing a
+without a ROM), Quit (viewport close command). Emulation: Pause or Resume (sends `SetPaused`). Debug: Debugger (enabled with a ROM, shown selected while the window is open; choosing it opens or closes the window). View: choosing a
 scale sends `ViewportCommand::InnerSize(window_size(s))`.
+
+The debugger window ([[gb-desktop debugger window module]]) is an `Option<DebuggerWindow>`. `show_debugger` runs once per
+`ui` pass: without an emulator it drops the window; otherwise it shows it, and when the user closes it `close_debugger`
+sends `DebugCommand::Detach`. `open_rom` replaces an open window with a fresh one, so a new ROM starts with no breakpoints
+and the old positions are forgotten.
 
 `on_exit` closes the ROM, which stops the thread and flushes the save.
 

@@ -1,6 +1,7 @@
 mod app;
 mod audio;
 mod battery;
+mod debugger;
 mod emulator;
 mod input;
 mod session;

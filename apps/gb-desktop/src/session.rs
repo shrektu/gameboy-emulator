@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 use gb_core::audio::{AudioSink, NullAudio};
-use gb_core::{Buttons, GameBoy, RtcState};
+use gb_core::{Buttons, GameBoy, RtcState, RunOutcome};
 use gb_host::autosave::AutoSave;
 use gb_host::clock::PauseState;
 use gb_host::frame::RgbaVideoSink;
@@ -16,6 +16,10 @@ use rtrb::Producer;
 
 use crate::audio::AudioFlags;
 use crate::battery;
+use crate::debugger::control::DebugControl;
+use crate::debugger::{DebugCommand, SharedSnapshot};
+
+mod debug;
 
 const T_CYCLES_PER_FRAME: u64 = 70_224;
 const CPU_CLOCK_HZ: u64 = 4_194_304;
@@ -33,6 +37,7 @@ pub(crate) type Machine = GameBoy<Vec<u8>, Vec<u8>>;
 pub(crate) enum Command {
     SetButtons(Buttons),
     SetPaused(bool),
+    Debug(DebugCommand),
     Stop,
 }
 
@@ -148,6 +153,7 @@ impl AudioState {
 pub(crate) struct UiLink {
     frame: Arc<Mutex<Vec<u8>>>,
     paused_flag: Arc<AtomicBool>,
+    debug: SharedSnapshot,
     ctx: Option<egui::Context>,
 }
 
@@ -155,11 +161,13 @@ impl UiLink {
     pub(crate) fn new(
         frame: Arc<Mutex<Vec<u8>>>,
         paused_flag: Arc<AtomicBool>,
+        debug: SharedSnapshot,
         ctx: Option<egui::Context>,
     ) -> Self {
         Self {
             frame,
             paused_flag,
+            debug,
             ctx,
         }
     }
@@ -175,6 +183,7 @@ pub(crate) struct Session {
     origin: Instant,
     deadline: Instant,
     sink: RgbaVideoSink,
+    debug: Option<DebugControl>,
 }
 
 impl Session {
@@ -196,6 +205,7 @@ impl Session {
             origin,
             deadline: origin + FRAME_DURATION,
             sink: RgbaVideoSink::new(),
+            debug: None,
         }
     }
 
@@ -213,21 +223,49 @@ impl Session {
                 continue;
             }
 
-            let cycles = match self.audio.as_mut().filter(|a| a.is_active()) {
-                Some(a) => self.sink.render_frame(&mut self.gb, &mut a.sink),
-                None => self.sink.render_frame(&mut self.gb, &mut NullAudio),
-            };
-            lock(&self.ui.frame).copy_from_slice(self.sink.pixels());
-            self.request_repaint();
+            let outcome = self.render_frame();
+            self.publish_frame();
+            if outcome.stopped {
+                self.set_paused(true);
+                continue;
+            }
+            self.publish_debug();
             if let Some(bat) = self.battery.as_mut() {
                 bat.maybe_save(&self.gb, self.origin);
             }
 
-            let frame_time = cycles_to_duration(u64::from(cycles));
+            let frame_time = cycles_to_duration(u64::from(outcome.cycles));
             if self.pace_frame(frame_time).is_break() {
                 return;
             }
         }
+    }
+
+    fn render_frame(&mut self) -> RunOutcome {
+        let Self {
+            gb,
+            sink,
+            audio,
+            debug,
+            ..
+        } = self;
+        if let Some(control) = debug.as_mut() {
+            control.sync(gb.cpu_state());
+        }
+        let stop = |cpu| {
+            debug
+                .as_mut()
+                .is_some_and(|control| control.after_step(cpu))
+        };
+        match audio.as_mut().filter(|a| a.is_active()) {
+            Some(a) => sink.render_until(gb, &mut a.sink, stop),
+            None => sink.render_until(gb, &mut NullAudio, stop),
+        }
+    }
+
+    fn publish_frame(&self) {
+        lock(&self.ui.frame).copy_from_slice(self.sink.pixels());
+        self.request_repaint();
     }
 
     fn active_audio(&self) -> Option<&AudioState> {
@@ -257,6 +295,7 @@ impl Session {
         match cmd {
             Command::SetButtons(buttons) => self.gb.set_buttons(buttons),
             Command::SetPaused(paused) => self.set_paused(paused),
+            Command::Debug(command) => self.apply_debug(command),
             Command::Stop => {
                 self.shut_down();
                 return ControlFlow::Break(());
@@ -268,13 +307,20 @@ impl Session {
     fn set_paused(&mut self, paused: bool) {
         let now = self.origin.elapsed();
         let was_paused = self.pause.is_paused();
+        let just_paused = paused && !was_paused;
         self.pause.set_paused(paused, now, &mut self.gb);
         self.set_muted(paused);
+        if paused {
+            self.clear_debug_goal();
+        }
+        if just_paused {
+            self.publish_debug();
+        }
         if paused != was_paused {
-            self.ui.paused_flag.store(paused, Ordering::Relaxed);
+            self.ui.paused_flag.store(paused, Ordering::Release);
             self.request_repaint();
         }
-        if paused && !was_paused {
+        if just_paused {
             self.save_battery();
         }
         self.deadline = Instant::now() + FRAME_DURATION;

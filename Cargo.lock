@@ -1307,11 +1307,18 @@ dependencies = [
  "cpal",
  "eframe",
  "gb-core",
+ "gb-disass-rs",
  "gb-host",
  "gilrs",
  "rfd",
  "rtrb",
 ]
+
+[[package]]
+name = "gb-disass-rs"
+version = "2.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "03895d013c4f01e47ab59c4226760b5b43e4356215228cfc85640a3b3448e31f"
 
 [[package]]
 name = "gb-host"

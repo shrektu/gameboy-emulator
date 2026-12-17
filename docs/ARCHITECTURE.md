@@ -1,7 +1,7 @@
 # Architecture
 
 Status: approved on 2026-12-14. `crates/gb-core`, `crates/gb-host`, `apps/gb-desktop` and `apps/gb-web` exist;
-the desktop debugger, `firmware/` and `hardware/` are planned.
+the desktop debugger window exists (the graphics viewer is planned), `firmware/` and `hardware/` are planned.
 
 ## Goals
 
@@ -100,7 +100,7 @@ and does no I/O and reads no clock: every function that needs the time takes it 
 | `save` | `encode` and `decode` for the `.sav` format: cartridge RAM, plus the 48-byte clock footer for RTC cartridges |
 | `autosave` | `AutoSave` decides when a save is due: it checks every 2 s whether the RAM changed, and is due every 60 s for a cartridge with a clock |
 | `clock` | `PauseState` adds the time spent paused to the cartridge clock; `restore_rtc` adds the time since the save |
-| `frame` | `RgbaVideoSink` collects a frame as RGBA8888; a frame that delivered no line (LCD off) becomes white |
+| `frame` | `RgbaVideoSink` collects a frame as RGBA8888; `render_until` runs the core with a stop callback and `render_frame` is the same call that never stops; a frame that finishes with no line delivered (LCD off) becomes white, and a stop in the middle of a frame keeps the lines drawn so far |
 
 ## Dependency rules
 
@@ -125,7 +125,7 @@ and does no I/O and reads no clock: every function that needs the time takes it 
 
 | Host | Stack |
 | --- | --- |
-| Desktop | eframe/egui 0.38 for the window, the picture and the debugger; cpal 0.18 for audio; gilrs 0.11 for gamepads; rfd for file dialogs. Emulation runs on its own thread; frames are spaced by the wall clock and the fill level of the audio ring (cpal 0.18 + rtrb) corrects the drift: above the target it waits, below half the target it skips the sleep; without a usable audio device, or after the stream stalls for 1 s or fails, it falls back to wall-clock pacing alone. For an RTC cartridge, `.sav` stores RAM followed by the 48-byte BGB/VBA-M footer (5 current + 5 latched registers as u32 LE, then a u64 Unix timestamp; the 44-byte form with a u32 timestamp is also read). On load the clock is advanced by the time since the timestamp; the clock is saved every 60 s, and on pause and exit, and time spent paused is added on resume unless the game halted it. |
+| Desktop | eframe/egui 0.38 for the window, the picture and the debugger; cpal 0.18 for audio; gilrs 0.11 for gamepads; rfd for file dialogs; gb-disass-rs 2.1.3 for the debugger's disassembly. Emulation runs on its own thread; frames are spaced by the wall clock and the fill level of the audio ring (cpal 0.18 + rtrb) corrects the drift: above the target it waits, below half the target it skips the sleep; without a usable audio device, or after the stream stalls for 1 s or fails, it falls back to wall-clock pacing alone. For an RTC cartridge, `.sav` stores RAM followed by the 48-byte BGB/VBA-M footer (5 current + 5 latched registers as u32 LE, then a u64 Unix timestamp; the 44-byte form with a u32 timestamp is also read). On load the clock is advanced by the time since the timestamp; the clock is saved every 60 s, and on pause and exit, and time spent paused is added on resume unless the game halted it. |
 | Browser | wasm-bindgen 0.2 built with wasm-pack 0.15, exporting the class `Emulator` and the enum `Button`. A TypeScript and Vite page draws to a 2D canvas, plays audio through an AudioWorklet, reads the Gamepad API and keeps saves in IndexedDB. No egui in the browser bundle. Details below. |
 | Handheld | Embassy (embassy-rp 0.10 or embassy-stm32 0.6), embedded-hal 1.0, defmt and probe-rs. One core emulates; the other pushes lines to the LCD by DMA and feeds an I2S DAC. embedded-sdmmc reads ROMs and saves from an SD card; a ROM is copied to flash and executed in place. embedded-graphics draws the menu. |
 
@@ -133,7 +133,43 @@ and does no I/O and reads no clock: every function that needs the time takes it 
 
 The emulator thread (`apps/gb-desktop/src/session.rs`) owns the machine and the pause state. The UI talks to it
 through `EmulatorHandle` in `emulator.rs`, which sends commands over a channel and reads the shared frame buffer.
-A debugger drives the machine through `run_until` on that thread.
+The debugger drives the machine through `run_until` on that thread.
+
+The debugger (`apps/gb-desktop/src/debugger/`) is split by who runs the code:
+
+- Emulator thread. `control.rs` holds the stop rules (breakpoints, the goal of the current run, the previous CPU
+  snapshot) and knows nothing about egui. `session/debug.rs` applies `DebugCommand` (`Attach`, `Detach`, `Step`,
+  `StepOver`, `RunFrame`) to the `Session`. While attached, every frame runs through `RgbaVideoSink::render_until`
+  with the stop callback of `DebugControl`; detached, the callback never stops. The callback runs after every CPU
+  step. A step is idle when the CPU is halted or locked and its snapshot did not change; a breakpoint stops only on a
+  step that is not idle and ends with the PC on it, so resuming from a breakpoint runs that instruction first.
+  Stepping and running one frame use `NullAudio` and stay paused. A breakpoint, or reaching the return address of a
+  step over, pauses through the same `Session::set_paused(true)` as the pause button, so muting, the battery save and
+  the shared flag behave the same. A step over of a CALL or RST resumes normal running until the PC is the return
+  address with the SP at least as high as before; with a halted or locked CPU it is a plain step.
+- Pure functions. `disassembly.rs` decodes from a byte source (a slice or a closure) and never reads the machine.
+  It wraps the `gb-disass-rs` crate (MIT) and fixes its quirks: the instruction at 0xFFFF and illegal opcodes are
+  shown as data bytes, `stop` is two bytes, and relative jumps show the absolute target. It also finds the previous
+  instruction by decoding forward from a few bytes earlier. `hex.rs` parses the hex input leniently.
+- Window. `window.rs` opens a native second window with `Context::show_viewport_immediate`, handles the toolbar and
+  the F5, F10 and F11 shortcuts, and owns the breakpoint set; the panels are `registers.rs`, `breakpoints.rs`,
+  `code_view.rs` and `memory_view.rs`. The window sends the whole breakpoint set (`Attach`) whenever it changes.
+
+Snapshot flow. `DebugSnapshot` is the CPU snapshot plus all 65,536 bytes read with `GameBoy::peek`. The thread
+publishes it into a shared `Arc<Mutex<Option<Arc<DebugSnapshot>>>>` in `UiLink`, only while a debugger is attached: on
+attach, after every finished frame, after every step or run of one frame, and when the session changes to paused.
+The last case has a fixed order in `Session::set_paused`: publish the snapshot, store the paused flag (release),
+then save the battery, because a slow save must not leave the window showing "Paused" next to an older snapshot. The
+window reads the flag first (acquire) and the snapshot second, so a paused flag always comes with a snapshot taken at
+or after the pause. Detach clears the snapshot.
+
+The window is read-only for memory. Disassembly, the memory view and the registers all read the snapshot, never the
+live machine.
+
+Why not our own decoder, or another crate: a library already covers the SM83 instruction set, so `gb-disass-rs` is used
+and a test checks its lengths against the core for every opcode that does not change control flow. `yaxpeax-sm83`
+decoded 0xCA wrongly, and `egui_memory_editor` targets an older egui than 0.38, so the memory view is a plain
+`ScrollArea::show_rows`.
 
 ### Browser host
 
@@ -170,6 +206,9 @@ A debugger drives the machine through `run_until` on that thread.
   `scripts/fetch-test-roms.sh`.
 - The CPU alone is checked against the SingleStepTests `sm83` JSON vectors, using a `Bus` that records
   every cycle.
+- The debugger is tested through `EmulatorHandle` with a small ROM built in memory (breakpoint, step, step over, detach,
+  a breakpoint after HALT); the disassembly lengths are compared with the core, and `render_until` is compared with
+  `render_frame` in `gb-host`. The window itself has no automated test.
 - `gb-host` and `gb-web` are tested natively with ROMs built in memory; their tests pass the time in as plain
   numbers. The page has no automated tests.
 - A module gets its tests after it works as a whole.
