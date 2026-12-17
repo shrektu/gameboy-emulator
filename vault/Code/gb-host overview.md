@@ -24,7 +24,7 @@ Used by [[gb-desktop overview]] and [[gb-web overview]].
 | `src/save.rs` | 173 | `.sav` encoding and decoding |
 | `src/autosave.rs` | 57 | `AutoSave` |
 | `src/clock.rs` | 72 | `PauseState`, `restore_rtc` |
-| `src/frame.rs` | 70 | `RgbaVideoSink`, `FRAME_BYTE_LEN` |
+| `src/frame.rs` | 180 | `RgbaVideoSink`, `FRAME_BYTE_LEN` |
 | `src/test_rom.rs` | 27 | `build_rom(cart_type, ram_size)`, a small ROM for tests; compiled only for this crate's tests or with the feature `test-rom`, which `gb-web` enables in its dev-dependencies |
 | `src/lib.rs` | 74 | module list and the module test |
 
@@ -73,20 +73,24 @@ The caller chooses the time source for `now`: the desktop passes time from an `I
 
 ## frame: the RGBA frame
 
-`RgbaVideoSink::render_frame(gb, audio) -> u32` runs one frame, collects its lines as RGBA8888 (`FRAME_BYTE_LEN` is
-160 x 144 x 4 bytes) and returns the T-cycles that ran. When the core delivered no line because the LCD is off, the
-whole frame becomes white. `pixels()` gives the bytes ([[video module]]).
+`RgbaVideoSink::render_until(gb, audio, stop) -> RunOutcome` runs `GameBoy::run_until`: it collects the lines as RGBA8888
+(`FRAME_BYTE_LEN` is 160 x 144 x 4 bytes) and returns the core's `RunOutcome` (cycles, whether the frame finished,
+whether the callback stopped it). `render_frame(gb, audio) -> u32` is the same call with a callback that never stops
+and returns the T-cycles. The question "was any line delivered" survives a stop in the middle of a frame: the frame turns
+white only when it finishes with no line delivered (the LCD is off), and the flag is reset only then. `pixels()` gives the
+bytes, also for a partly drawn frame ([[video module]]). The desktop debugger uses `render_until` ([[gb-desktop debugger overview]]).
 
 ## Tests
 
-Three unit tests, native, no test ROM files ([[Test suites]]):
+Four unit tests, native, no test ROM files ([[Test suites]]):
 
 - `autosave_and_pause_clock_behaviour` (the module test): changed RAM is due at 2 s but not at 1 s; the clock is due
   60 s after a save; a 5 s pause adds 5 s; a pause with a halted clock adds nothing.
 - `encode_then_decode_rtc_roundtrip` and `parse_44_byte_rtc_footer` for the save format.
+- `pieces_match_whole_frames_with_and_without_lines` (`frame.rs`, M9): four frames rendered in `render_until` pieces equal
+  four rendered with `render_frame`, for a ROM that draws and for one that switches the LCD off.
 
 ## Known gaps
 
-- `render_frame` has no test of its own; both hosts run through it.
 - The desktop's own pacing constants and loop stay in `gb-desktop`, the browser's in `gb-web`: they work differently
   ([[ADR-0012 Browser pacing audio transport and saves]]).

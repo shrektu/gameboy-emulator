@@ -148,7 +148,7 @@ interrupt sampling with `rapid_toggle`). mooneye-gb was a behaviour reference on
 
 ## Branch model
 
-- Main branch: `master`. Work branches `feature/*` from `master` (for example `feature/m1-cpu-bus-cartridge`, merged as PR #1; `feature/m2-timing-dma-joypad`, merged as PR #2; `feature/m3-ppu`).
+- Main branch: `master`. Work branches `feature/*` from `master` (for example `feature/m1-cpu-bus-cartridge`, merged as PR #1; `feature/m2-timing-dma-joypad`, merged as PR #2; `feature/m3-ppu`, merged as PR #3; later `feature/m8-browser`, merged as PR #8, and `feature/m9-*` for the three M9 pull requests, PR 1 merged as PR #9).
 - Pull requests run CI. Repository is private for now; licence proposal MIT OR Apache-2.0 ([[Goals]]).
 - Open question: merge policy (squash vs merge commit) is not decided.
 

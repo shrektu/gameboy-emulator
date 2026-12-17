@@ -161,6 +161,23 @@ do not wait for real time.
 The page has no automated tests. CI only type-checks and builds it ([[Development]]). The headless browser script used for
 the checks in [[Test results]] is local and not in the repository.
 
+## Debugger tests (M9, PR 2)
+
+All native, no test ROM files, run with `cargo test --workspace` ([[gb-desktop debugger overview]]):
+
+- `disassembly.rs` ([[gb-desktop debugger disassembly module]]): `length_matches_cpu_for_every_straight_line_opcode`
+  compares the wrapper's length with the PC movement of a real machine for every legal opcode that does not change control
+  flow and all 256 CB opcodes; `renders_known_instructions` checks literals.
+- `session_tests.rs`, through `EmulatorHandle` and a tiny ROM written to a temporary file, waiting for conditions with a
+  deadline: `breakpoint_step_and_step_over_follow_the_call_stack` (a loop calling a subroutine: a breakpoint pauses at the
+  literal PC, Step enters the subroutine, resume hits the breakpoint again, StepOver ends on the next instruction at the
+  same SP, after Detach the game runs past it) and `breakpoint_after_halt_stops_once` (a breakpoint after HALT stops once,
+  StepOver on the halted CPU stays at the same PC, and resume does not stop again).
+- `gb-host` (`frame.rs`): `pieces_match_whole_frames_with_and_without_lines` renders frames in several `render_until`
+  pieces and compares the pixels with `render_frame`, for a frame with lines and a frame without any.
+
+The window itself is checked only by hand ([[Test results]]).
+
 ## Debug API tests (M9)
 
 `crates/gb-core/tests/debug_api.rs`, three tests of the debug API through the public `GameBoy` entry points

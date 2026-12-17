@@ -12,7 +12,7 @@ Status: M8. The DMG core passes dmg-acid2, the blargg screenshot, timing and `dm
 | --- | --- | --- |
 | `crates/gb-core` | emulation core (`no_std`, no allocator, no unsafe) | M7 |
 | `crates/gb-host` | code shared by the desktop and browser hosts: save format, autosave, pause clock, RGBA frame | M8 |
-| `apps/gb-desktop` | desktop app and debugger (eframe/egui, cpal, gilrs) | M7, debugger planned |
+| `apps/gb-desktop` | desktop app and debugger (eframe/egui, cpal, gilrs) | M7, debugger window M9 (graphics viewer planned) |
 | `apps/gb-web` | WebAssembly library and demo page (wasm-bindgen, TypeScript) | M8 |
 | `firmware/gb-console` | board-independent handheld firmware (Embassy, embedded-hal) | planned |
 | `firmware/boards/*` | one thin binary per board | planned |
@@ -42,6 +42,11 @@ Desktop app:
 ```sh
 cargo run --release -p gb-desktop -- path/to/rom.gb
 ```
+
+Debugger: **Debug > Debugger** (with a ROM loaded) opens a second window with the registers, a disassembly list, a
+breakpoint list and a read-only memory view. F5 pauses and resumes, F11 steps into, F10 steps over (both only while
+paused, while the debugger window has focus); a click on a disassembly line sets or removes a breakpoint, and the two
+"Go to" fields take a hex address.
 
 ## Browser page
 

@@ -11,6 +11,7 @@ use gb_host::frame::FRAME_BYTE_LEN;
 
 use crate::audio::AudioOutput;
 use crate::battery::{self, LoadedSave};
+use crate::debugger::{DebugCommand, DebugSnapshot, SharedSnapshot};
 use crate::session::{AudioState, BatteryState, Command, Session, UiLink, lock};
 
 const DEFAULT_SAMPLE_RATE: u32 = 48_000;
@@ -35,6 +36,7 @@ pub struct EmulatorHandle {
     frame: Arc<Mutex<Vec<u8>>>,
     save_warning: Arc<Mutex<Option<String>>>,
     paused: Arc<AtomicBool>,
+    debug: SharedSnapshot,
     _audio: Option<AudioOutput>,
     join: Option<JoinHandle<()>>,
 }
@@ -86,7 +88,13 @@ impl EmulatorHandle {
             .then(|| BatteryState::new(resolved_path, &last_saved, Arc::clone(&save_warning)));
 
         let paused = Arc::new(AtomicBool::new(false));
-        let ui = UiLink::new(Arc::clone(&frame), Arc::clone(&paused), ctx);
+        let debug = SharedSnapshot::default();
+        let ui = UiLink::new(
+            Arc::clone(&frame),
+            Arc::clone(&paused),
+            Arc::clone(&debug),
+            ctx,
+        );
         let join = thread::spawn(move || Session::new(gb, rx, ui, battery, audio_state).run());
 
         Ok(Self {
@@ -94,6 +102,7 @@ impl EmulatorHandle {
             frame,
             save_warning,
             paused,
+            debug,
             _audio: audio_output,
             join: Some(join),
         })
@@ -108,12 +117,20 @@ impl EmulatorHandle {
     }
 
     pub fn set_paused(&self, paused: bool) {
-        self.paused.store(paused, Ordering::Relaxed);
+        self.paused.store(paused, Ordering::Release);
         let _ = self.tx.send(Command::SetPaused(paused));
     }
 
     pub fn is_paused(&self) -> bool {
-        self.paused.load(Ordering::Relaxed)
+        self.paused.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn debug_command(&self, command: DebugCommand) {
+        let _ = self.tx.send(Command::Debug(command));
+    }
+
+    pub(crate) fn debug_snapshot(&self) -> Option<Arc<DebugSnapshot>> {
+        lock(&self.debug).clone()
     }
 
     pub fn copy_frame(&self, out: &mut Vec<u8>) {

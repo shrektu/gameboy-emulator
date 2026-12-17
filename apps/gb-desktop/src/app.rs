@@ -5,6 +5,7 @@ use gb_core::video::{SCREEN_HEIGHT, SCREEN_WIDTH};
 
 use gb_host::frame::FRAME_BYTE_LEN;
 
+use crate::debugger::{DebugCommand, DebuggerWindow};
 use crate::emulator::EmulatorHandle;
 use crate::input::InputState;
 
@@ -36,6 +37,7 @@ pub struct GbApp {
     texture: Option<TextureHandle>,
     input: InputState,
     initial_rom: Option<PathBuf>,
+    debugger: Option<DebuggerWindow>,
 }
 
 impl GbApp {
@@ -49,6 +51,7 @@ impl GbApp {
             texture: None,
             input: InputState::new(),
             initial_rom,
+            debugger: None,
         }
     }
 
@@ -60,6 +63,9 @@ impl GbApp {
                 self.emulator = Some(handle);
                 self.error_message = None;
                 self.input.reset();
+                if self.debugger.is_some() {
+                    self.debugger = Some(DebuggerWindow::new());
+                }
             }
             Err(err) => {
                 self.error_message = Some(err.to_string());
@@ -70,6 +76,34 @@ impl GbApp {
     fn close_rom(&mut self) {
         if let Some(mut emu) = self.emulator.take() {
             self.save_warning = emu.stop();
+        }
+    }
+
+    fn toggle_debugger(&mut self) {
+        if self.debugger.is_some() {
+            self.close_debugger();
+        } else {
+            self.debugger = Some(DebuggerWindow::new());
+        }
+    }
+
+    fn close_debugger(&mut self) {
+        self.debugger = None;
+        if let Some(emu) = self.emulator.as_ref() {
+            emu.debug_command(DebugCommand::Detach);
+        }
+    }
+
+    fn show_debugger(&mut self, ctx: &egui::Context) {
+        let Some(emu) = self.emulator.as_ref() else {
+            self.debugger = None;
+            return;
+        };
+        let Some(window) = self.debugger.as_mut() else {
+            return;
+        };
+        if !window.show(ctx, emu) {
+            self.close_debugger();
         }
     }
 
@@ -138,6 +172,16 @@ impl GbApp {
                     }
                 });
 
+                ui.menu_button("Debug", |ui| {
+                    let has_rom = self.emulator.is_some();
+                    let open = self.debugger.is_some();
+                    let button = egui::Button::new("Debugger").selected(open);
+                    if ui.add_enabled(has_rom, button).clicked() {
+                        self.toggle_debugger();
+                        ui.close();
+                    }
+                });
+
                 ui.menu_button("View", |ui| {
                     for s in MIN_SCALE..=MAX_SCALE {
                         if ui
@@ -179,6 +223,8 @@ impl eframe::App for GbApp {
             });
         }
         self.update_texture(&ctx);
+
+        self.show_debugger(&ctx);
 
         egui::CentralPanel::default()
             .frame(egui::Frame::central_panel(ui.style()).inner_margin(0.0))

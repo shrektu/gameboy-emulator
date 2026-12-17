@@ -8,7 +8,43 @@ updated: 2026-12-17
 Part of [[Home]]. One entry per commit, newest first: what changed and why, linked to the notes it touched.
 Rule: every commit adds an entry here (see [[Development]]).
 
-## Unreleased — M9
+## Unreleased — M9, PR 2 of 3 (debugger window)
+
+Milestone M9 ([[Roadmap]]): the second of three pull requests, the debugger window of the desktop app. No commit hash
+and no merge yet for this entry.
+
+- Menu Debug > Debugger opens a separate native window ([[gb-desktop debugger window module]], [[Using the debugger]]):
+  toolbar with Pause or Resume (F5), Step into (F11), Step over (F10) and Run one frame; registers, flags, IME and CPU
+  mode; a disassembly list with breakpoints set by a click, wheel scrolling by instructions (backwards too) and a hex
+  "Go to"; a breakpoint list; a read-only memory view of the whole address space with a "Go to".
+- `gb-host`: `RgbaVideoSink::render_until(gb, audio, stop) -> RunOutcome` on top of `GameBoy::run_until`;
+  `render_frame` is the same call with a callback that never stops. Whether a line was delivered survives a stop in
+  the middle of a frame: the frame turns white only when it finishes with no line delivered ([[gb-host overview]]).
+- Stop rules in `debugger/control.rs` ([[gb-desktop debugger control module]]): the callback runs after every CPU step;
+  idle steps of a halted or locked CPU never stop; a breakpoint stops a non-idle step that ends on it; step over of a
+  CALL or RST runs to the return address at the same or a higher SP; a halted or locked CPU gets a plain step.
+- `session/debug.rs` and `session.rs` ([[gb-desktop session module]]): `Command::Debug(DebugCommand)`, a
+  `DebugSnapshot` (CPU snapshot and 65,536 bytes from `peek`) shared through `UiLink` while attached. Changing to
+  paused publishes the snapshot, then stores the paused flag (release), then saves the battery; the window reads the
+  flag (acquire) before the snapshot. A breakpoint pauses through `set_paused(true)`, with one publish.
+- Disassembly through the crate `gb-disass-rs` 2.1.3 (MIT) wrapped in `disassembly.rs`
+  ([[gb-desktop debugger disassembly module]]): no own decoder, because a library covers the instruction set;
+  `yaxpeax-sm83` decoded 0xCA wrongly and `egui_memory_editor` targets an older egui. The wrapper handles 0xFFFF,
+  illegal opcodes, the length of `stop` and the absolute target of `jr` ([[Toolchain and crates]]).
+- Fixes found in review of this PR: the wheel did not scroll over a row (hit test), the window kept the snapshot of
+  the last frame after a pause (publish order), a row id built from the row index could toggle another address after
+  scrolling, memory rows wrapped in a narrow window, step over on a halted CPU could start a run that never ends.
+- Tests ([[Test suites]], [[Test results]]): disassembly lengths against the core and literals, two session tests through
+  `EmulatorHandle` (breakpoint, step, step over, detach; a breakpoint after HALT) and one `gb-host` test of
+  `render_until` against `render_frame`.
+- Known limitations are in [[gb-desktop debugger overview]]. Checked by hand on a virtual X display; not checked on
+  Windows, macOS or a native Wayland session.
+- Vault and docs: new notes [[gb-desktop debugger overview]], [[gb-desktop debugger control module]],
+  [[gb-desktop debugger disassembly module]], [[gb-desktop debugger window module]], [[Using the debugger]]; changed
+  [[gb-desktop overview]], [[gb-desktop app module]], [[gb-desktop emulator module]], [[gb-desktop session module]],
+  [[gb-host overview]], [[Roadmap]], [[Home]], [[Test suites]], [[Test results]], [[Development]], [[Toolchain and crates]]; `docs/ARCHITECTURE.md` and the README.
+
+## M9, PR 1 of 3 (merged as PR #9, merge `f8de162`)
 
 Milestone M9 ([[Roadmap]]): the debugger in the desktop app, delivered as three pull requests. This entry is PR 1 of 3:
 the debug API in the core and the refactor of the desktop emulator thread. There is no visible change in the app.
@@ -27,13 +63,13 @@ the debug API in the core and the refactor of the desktop emulator thread. There
   are gone.
 - Tests: three tests in `crates/gb-core/tests/debug_api.rs` ([[Test suites]]).
 - Review: the Codex loop ended with PASS in round 3.
-- Speed: no measurable slowdown of `run_frame` on dmg-acid2 and cpu_instrs (best runs 820 against 822 and 804 against
-  837 frames per second on the development PC; the numbers are noisy).
+- Speed: no measurable slowdown. 12 alternating runs on dmg-acid2: median 528 frames per second on `master` and 520 with
+  this PR, spread 405 to 694 on a busy machine.
 
-## Unreleased — M8
+## M8 (merged as PR #8, merge `e3e24db`)
 
-Milestone M8 ([[Roadmap]]): the browser build. Implemented on 2026-12-17 on `feature/m8-browser`, uncommitted when this
-entry was written.
+Milestone M8 ([[Roadmap]]): the browser build. Implemented on 2026-12-17 on `feature/m8-browser`; merged into `master` as PR #8 (merge
+`e3e24db`).
 
 - New crate `crates/gb-host` ([[gb-host overview]]): the `.sav` encoding and decoding, the autosave timing, the pause
   clock and the RGBA frame sink moved out of `gb-desktop`, so that both hosts use the same code. It reads no clock; the
