@@ -2,6 +2,7 @@ mod breakpoints;
 mod code_view;
 pub(crate) mod control;
 pub(crate) mod disassembly;
+mod graphics;
 mod hex;
 mod memory_view;
 mod registers;

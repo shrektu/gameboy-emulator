@@ -26,7 +26,7 @@ covers the browser; the desktop stack is in `docs/ARCHITECTURE.md`.
 | `src/emulator.rs` | 299 | [[gb-desktop emulator module]]: `EmulatorHandle` and the start-up code |
 | `src/session.rs` | 411 | [[gb-desktop session module]]: the emulation thread, commands, pacing, battery and audio state |
 | `src/session/debug.rs` | 82 | `impl Session`: the debugger commands ([[gb-desktop debugger overview]]) |
-| `src/debugger/` | 10 files | the debugger window, stop rules and disassembly ([[gb-desktop debugger overview]]) |
+| `src/debugger/` | 10 files and `graphics/` | the debugger window, stop rules, disassembly and graphics viewer ([[gb-desktop debugger overview]], [[gb-desktop debugger graphics module]]) |
 | `src/audio.rs` | 271 | [[gb-desktop audio module]]: cpal output and ring buffer |
 | `src/input.rs` | 99 | [[gb-desktop input module]]: keyboard and gamepad to `Buttons` |
 | `src/battery.rs` | 211 | [[gb-desktop battery module]]: `.sav` files |
@@ -85,7 +85,7 @@ since M9 also the debugger tests ([[Test suites]], [[Test results]]). The window
 
 ## Known gaps
 
-- No graphics viewer (M9 PR 3), no save states (M12), no window-state persistence. Debugger limits: [[gb-desktop debugger overview]].
+- No save states (M12), no window-state persistence. Debugger limits: [[gb-desktop debugger overview]].
 - Review findings rejected as out of scope: two ROMs sharing one `.sav` when they differ only in `.gb` versus
   `.gbc`, two app instances on one ROM, FIFO or device paths, filename length limits, a ROM symlinked to its own
   `.sav`, a gamepad press and release inside one UI frame, one stale frame when the LCD turns off mid-frame.

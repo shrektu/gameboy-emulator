@@ -64,8 +64,15 @@ impl CodeView {
         }
     }
 
-    pub(crate) fn goto(&mut self, addr: u16) {
+    pub(crate) fn goto(&mut self, addr: u16, pc: Option<u16>) {
         self.top = addr;
+        self.followed = pc;
+    }
+
+    pub(crate) fn note_running(&mut self, paused: bool) {
+        if !paused {
+            self.followed = None;
+        }
     }
 
     fn follow_pc(&mut self, pc: Option<u16>, memory: &[u8], rows: usize) {
@@ -104,13 +111,13 @@ impl CodeView {
         breakpoints: &mut BTreeSet<u16>,
     ) {
         ui.strong(HEADING);
+        let pc = paused.then_some(snapshot.cpu.pc);
         if let Some(addr) = goto_field(ui, &mut self.goto) {
-            self.goto(addr);
+            self.goto(addr, pc);
         }
         let row_height = ui.text_style_height(&TextStyle::Monospace);
         let rows = (ui.available_height() / row_height).floor().max(1.0) as usize;
         let memory = &snapshot.memory;
-        let pc = paused.then_some(snapshot.cpu.pc);
         self.follow_pc(pc, memory, rows);
         let size = vec2(ui.available_width(), rows as f32 * row_height);
         let (area, _) = ui.allocate_exact_size(size, Sense::hover());

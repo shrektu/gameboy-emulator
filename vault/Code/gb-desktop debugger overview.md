@@ -6,17 +6,18 @@ updated: 2026-12-17
 # gb-desktop debugger overview
 
 Part of [[Home]]; see [[gb-desktop overview]]. Directory: `apps/gb-desktop/src/debugger/`, plus `src/session/debug.rs`.
-Added in M9, PR 2 of 3 ([[Roadmap]]). How to use it: [[Using the debugger]].
+Added in M9, PR 2 of 3 ([[Roadmap]]); the graphics viewer is PR 3 of 3. How to use it: [[Using the debugger]].
 
 ## Layout
 
 | File | Lines | Note |
 | --- | --- | --- |
-| `debugger/mod.rs` | 47 | `DebugSnapshot`, `DebugCommand`, `SharedSnapshot`, `MEMORY_SIZE` |
+| `debugger/mod.rs` | 48 | `DebugSnapshot`, `DebugCommand`, `SharedSnapshot`, `MEMORY_SIZE` |
 | `debugger/control.rs` | 74 | [[gb-desktop debugger control module]]: stop rules on the emulator thread |
 | `debugger/disassembly.rs` | 240 | [[gb-desktop debugger disassembly module]]: pure decoding over a byte source |
 | `debugger/hex.rs` | 33 | lenient hex parsing and the "Go to" field |
-| `debugger/window.rs` | 157 | [[gb-desktop debugger window module]]: viewport, toolbar, shortcuts, breakpoint set |
+| `debugger/window.rs` | 189 | [[gb-desktop debugger window module]]: viewport, toolbar, shortcuts, tabs, breakpoint set |
+| `debugger/graphics/` | 9 files + tests | [[gb-desktop debugger graphics module]]: tiles, background, window and sprites from the snapshot |
 | `debugger/registers.rs`, `breakpoints.rs`, `code_view.rs`, `memory_view.rs` | 39, 31, 187, 66 | one panel each |
 | `debugger/session_tests.rs` | 135 | integration tests through `EmulatorHandle` ([[Test suites]]) |
 | `session/debug.rs` | 82 | `impl Session`: applies `DebugCommand` on the emulator thread ([[gb-desktop session module]]) |
@@ -48,7 +49,7 @@ graph LR
 - The window owns the breakpoint set and sends the whole set whenever it changed (`Attach` also replaces the set).
   Closing the window sends `Detach`; closing the ROM drops the window without it, because the thread is gone.
 - A new ROM starts with no breakpoints. A window that is open attaches to the new ROM with an empty set and its
-  positions reset.
+  positions, tab and graphics selectors reset.
 
 ## Stop rules in short
 
@@ -64,6 +65,8 @@ wraps `gb-disass-rs` 2.1.3 (MIT, default features). `yaxpeax-sm83` decoded 0xCA 
 an older egui than 0.38, so the memory view is a plain `ScrollArea::show_rows` ([[Toolchain and crates]]).
 
 ## Known limitations
+
+The graphics viewer has its own list in [[gb-desktop debugger graphics module]].
 
 - A breakpoint right after a HALT stops when the CPU halts and again after the interrupt handler that woke it returns;
   more generally, a breakpoint can stop before and after a pending interrupt is dispatched.
@@ -83,4 +86,5 @@ an older egui than 0.38, so the memory view is a plain `ScrollArea::show_rows` (
 
 By hand, on a virtual X display (Xvfb) with the real window: the menu, F5, F11, F10 on a plain instruction, run one
 frame, a click to set a breakpoint, hitting it twice, removing it, both "Go to" fields, wheel scrolling, a narrow
-window and closing. Not checked: Windows, macOS and a native Wayland session.
+window and closing. The four graphics sub-views (tiles, background, window, sprites) were checked the same way with
+dmg-acid2, also at the minimum window size, and Go to from the breakpoint list while the Graphics tab was open. Not checked: a commercial game, Windows, macOS and a native Wayland session.
