@@ -8,6 +8,28 @@ updated: 2026-12-17
 Part of [[Home]]. One entry per commit, newest first: what changed and why, linked to the notes it touched.
 Rule: every commit adds an entry here (see [[Development]]).
 
+## Unreleased — M9
+
+Milestone M9 ([[Roadmap]]): the debugger in the desktop app, delivered as three pull requests. This entry is PR 1 of 3:
+the debug API in the core and the refactor of the desktop emulator thread. There is no visible change in the app.
+
+- `gb-core` gets a debug API ([[machine module]]): `cpu_state()` returns a `CpuSnapshot` (registers, `ime`, `CpuMode`),
+  `peek(address)` reads the memory map without side effects (no time passes; VRAM and OAM are returned even while the
+  PPU blocks them or OAM DMA is active; APU registers show the state of the last catch-up) and `run_until` runs like
+  `run_frame` and calls a stop callback after every CPU step ([[bus module]], [[ppu module]], [[apu module]],
+  [[cpu module]]). The types are in `src/debug.rs`.
+- `run_frame_inner` keeps the length of an unfinished LCD-off frame in `GameBoy::frame_cycles`, so stopping and
+  resuming does not change emulation; before, a stopped frame with the LCD off ran a full 70,224 cycles after each
+  resume. `run_frame` and `skip_frame` behave as before.
+- The desktop emulator thread moved to the new `session.rs` ([[gb-desktop session module]]): `Session` with its
+  commands, pacing, battery and audio state; `emulator.rs` keeps `EmulatorHandle` and the start-up code
+  ([[gb-desktop emulator module]]). `wait_for_audio` is simpler with the same behaviour. The duplicated clock constants
+  are gone.
+- Tests: three tests in `crates/gb-core/tests/debug_api.rs` ([[Test suites]]).
+- Review: the Codex loop ended with PASS in round 3.
+- Speed: no measurable slowdown of `run_frame` on dmg-acid2 and cpu_instrs (best runs 820 against 822 and 804 against
+  837 frames per second on the development PC; the numbers are noisy).
+
 ## Unreleased — M8
 
 Milestone M8 ([[Roadmap]]): the browser build. Implemented on 2026-12-17 on `feature/m8-browser`, uncommitted when this

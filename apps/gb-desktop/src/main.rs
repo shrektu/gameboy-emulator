@@ -3,6 +3,7 @@ mod audio;
 mod battery;
 mod emulator;
 mod input;
+mod session;
 #[cfg(test)]
 mod test_support;
 

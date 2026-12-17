@@ -76,6 +76,12 @@ As reported for `feature/m7-mbc` (2026-12-16, merged as PR #7; the tests were no
 vault): the mapper suites, `rtc3test`, `mbc3-tester` and the desktop RTC tests listed above pass. The desktop
 RTC footer is tested only by unit tests; no manual check with another emulator's save is recorded.
 
+## M9 (debug API, PR 1 of 3)
+
+The three tests in `debug_api.rs` pass with the workspace tests, clippy and fmt ([[Test suites]]). Speed check on the
+development PC: no measurable slowdown of `run_frame` on dmg-acid2 and cpu_instrs (best runs 820 against 822 and
+804 against 837 frames per second; noisy).
+
 ## M8 (browser build)
 
 On `feature/m8-browser` (2026-12-17, uncommitted): `cargo test --workspace` ran in full after the simplification pass

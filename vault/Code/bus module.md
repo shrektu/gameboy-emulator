@@ -1,6 +1,6 @@
 ---
 tags: [code, bus]
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # bus module
@@ -67,6 +67,14 @@ a line fell), and the private `read_dma_source` and `tick_m_cycle`.
 - Address dispatch is one `match` per direction; regions in [[Memory map]]. Unmapped reads return 0xFF
   (`OPEN_BUS`), unmapped writes are ignored. 0xFEA0-0xFEFF reads 0x00.
 - `pending_interrupts` and `acknowledge_interrupt` delegate to `InterruptController`.
+
+## Debug read (M9)
+
+`peek(address)` is a read without side effects, for `GameBoy::peek` ([[machine module]]). It does not call
+`tick_m_cycle`, so no time passes. VRAM and OAM come from `ppu.read_vram_unblocked` and `ppu.read_oam_unblocked`: the
+PPU mode and OAM DMA do not block them. Every other address goes through `read_mapped`, the mapping shared with the
+bus `read`; APU registers use `apu.peek`, so they show the state of the last catch-up. `read` itself is `tick_m_cycle`
+plus the blocked VRAM, OAM and APU cases plus `read_mapped`.
 
 ## Tests
 

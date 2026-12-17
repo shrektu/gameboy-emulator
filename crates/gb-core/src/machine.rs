@@ -5,6 +5,7 @@ use crate::bus::SystemBus;
 use crate::cartridge::{Cartridge, CartridgeError, RtcState};
 use crate::cpu::Cpu;
 use crate::cpu::registers::Flags;
+use crate::debug::{CpuSnapshot, RunOutcome};
 use crate::joypad::Buttons;
 use crate::video::{Pixel, SCREEN_WIDTH, VideoSink};
 
@@ -19,6 +20,7 @@ impl VideoSink for NoopVideoSink {
 pub struct GameBoy<R, S> {
     cpu: Cpu,
     bus: SystemBus<R, S>,
+    frame_cycles: u32,
 }
 
 impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
@@ -31,6 +33,7 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
         Ok(GameBoy {
             cpu,
             bus: SystemBus::new(cartridge, sample_rate),
+            frame_cycles: 0,
         })
     }
 
@@ -41,11 +44,29 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
     }
 
     pub fn run_frame<V: VideoSink, A: AudioSink>(&mut self, video: &mut V, audio: &mut A) -> u32 {
-        self.run_frame_inner(Some(video), audio)
+        self.run_frame_inner(Some(video), audio, |_| false).cycles
     }
 
     pub fn skip_frame<A: AudioSink>(&mut self, audio: &mut A) -> u32 {
-        self.run_frame_inner(None::<&mut NoopVideoSink>, audio)
+        self.run_frame_inner(None::<&mut NoopVideoSink>, audio, |_| false)
+            .cycles
+    }
+
+    pub fn run_until<V: VideoSink, A: AudioSink, F: FnMut(CpuSnapshot) -> bool>(
+        &mut self,
+        video: &mut V,
+        audio: &mut A,
+        stop: F,
+    ) -> RunOutcome {
+        self.run_frame_inner(Some(video), audio, stop)
+    }
+
+    pub fn cpu_state(&self) -> CpuSnapshot {
+        self.cpu.snapshot()
+    }
+
+    pub fn peek(&self, address: u16) -> u8 {
+        self.bus.peek(address)
     }
 
     fn deliver_ready_line<V: VideoSink>(&mut self, video: Option<&mut V>) {
@@ -63,32 +84,49 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
         }
     }
 
-    fn run_frame_inner<V: VideoSink, A: AudioSink>(
+    fn take_frame_end(&mut self) -> bool {
+        let finished = if self.bus.is_lcd_on() {
+            self.bus.take_frame_finished()
+        } else {
+            self.frame_cycles >= T_CYCLES_PER_FRAME
+        };
+        if finished {
+            self.frame_cycles = 0;
+        }
+        finished
+    }
+
+    fn run_frame_inner<V: VideoSink, A: AudioSink, F: FnMut(CpuSnapshot) -> bool>(
         &mut self,
         mut video: Option<&mut V>,
         audio: &mut A,
-    ) -> u32 {
+        mut stop: F,
+    ) -> RunOutcome {
         self.bus.set_ppu_render_enabled(video.is_some());
         self.bus.take_frame_finished();
         self.deliver_ready_line(video.as_deref_mut());
         let mut cycles: u32 = 0;
-        loop {
-            cycles = cycles.wrapping_add(self.step());
+        let (frame_finished, stopped) = loop {
+            let step_cycles = self.step();
+            cycles = cycles.wrapping_add(step_cycles);
+            self.frame_cycles = self.frame_cycles.wrapping_add(step_cycles);
             self.bus.advance_apu();
             self.deliver_ready_line(video.as_deref_mut());
             self.deliver_audio(audio);
-            if self.bus.is_lcd_on() {
-                if self.bus.take_frame_finished() {
-                    break;
-                }
-            } else if cycles >= T_CYCLES_PER_FRAME {
-                break;
+            let frame_finished = self.take_frame_end();
+            let stopped = stop(self.cpu_state());
+            if frame_finished || stopped {
+                break (frame_finished, stopped);
             }
-        }
+        };
         self.bus.advance_apu();
         self.deliver_audio(audio);
         self.bus.set_ppu_render_enabled(true);
-        cycles
+        RunOutcome {
+            cycles,
+            frame_finished,
+            stopped,
+        }
     }
 
     pub fn take_serial_output(&mut self) -> Option<u8> {

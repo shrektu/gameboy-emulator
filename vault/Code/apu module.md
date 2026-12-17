@@ -1,6 +1,6 @@
 ---
 tags: [code, apu, audio]
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # apu module
@@ -39,6 +39,11 @@ frame-sequencer step, after every CPU step inside `run_frame` and `skip_frame` (
 end of a frame ([[machine module]], [[bus module]]). The timer reports the DIV bit-12 falling edge as
 `TimerEvents.div_apu` and the bus calls `step_frame_sequencer` with the current T-cycle count; a DIV write that
 causes the edge does the same ([[timer module]]).
+
+## Debug read (M9)
+
+`Apu::peek(address)` returns a register without catching the APU up, so the debugger sees the state of the last
+catch-up and the read changes nothing. The bus `read` still catches up first ([[bus module]]).
 
 ## Submodules
 

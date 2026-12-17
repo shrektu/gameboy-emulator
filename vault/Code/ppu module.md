@@ -1,6 +1,6 @@
 ---
 tags: [code, ppu, video]
-updated: 2026-12-15
+updated: 2026-12-17
 ---
 
 # ppu module
@@ -57,6 +57,12 @@ bool` (true when the write raised a STAT interrupt).
   LYC flag and the reported mode. LCDC off clears LY, the dot counter, the mode (0), `wy_triggered`,
   `window_line`, the frame flag and the pending line; LCDC on sets mode 2, LY 0, `first_line_after_enable` and
   re-evaluates the STAT line. The STAT line and the LYC flag are frozen while the LCD is off.
+
+## Debug reads (M9)
+
+`read_vram_unblocked` (the former `read_vram_dma`, also used by [[dma module]] copies) and the new
+`read_oam_unblocked` return the memory whatever the mode is. `SystemBus::peek` uses them so that the debugger sees
+VRAM and OAM while the PPU blocks them ([[bus module]]).
 
 ## Renderer (render.rs)
 

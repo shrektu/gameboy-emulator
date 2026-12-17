@@ -5,12 +5,12 @@ updated: 2026-12-17
 
 # gb-desktop emulator module
 
-Part of [[Home]]; see [[gb-desktop overview]]. File: `apps/gb-desktop/src/emulator.rs` (570 lines).
+Part of [[Home]]; see [[gb-desktop overview]]. File: `apps/gb-desktop/src/emulator.rs` (282 lines). Since M9 the thread itself is in [[gb-desktop session module]].
 
 ## Responsibility
 
-Run one `GameBoy` on its own thread, pace it, feed the audio ring, hand frames to the UI and keep the battery save. Public surface:
-`EmulatorHandle`, `Command`, `StartError`. The frame sink, the autosave timing and the pause clock come from
+Start the emulator thread and give the UI a handle to it; the thread (pacing, audio ring, frames, battery save) is in [[gb-desktop session module]]. Public surface:
+`EmulatorHandle`, `StartError`; `Command` lives in `session.rs`. The frame sink, the autosave timing and the pause clock come from
 `gb-host` since M8 ([[gb-host overview]]).
 
 ## Types
@@ -33,7 +33,9 @@ Reads the ROM, parses the header, builds the save path (`battery::save_path`), l
 header has a battery and either RAM or a clock (`battery::load`, [[gb-desktop battery module]]), otherwise uses zeroed RAM with
 saving disabled. Builds `GameBoy`, creates the shared frame and warning, and spawns `run_loop`.
 
-## run_loop
+## run_loop (moved to session.rs in M9)
+
+This section describes the thread as it is now in [[gb-desktop session module]] (`Session::run`).
 
 - Constants: `T_CYCLES_PER_FRAME` 70,224, `CPU_CLOCK_HZ` 4,194,304, `MAX_FRAMES_BEHIND` 4.
 - Each pass drains pending commands. `SetPaused(true)` saves the battery only on the running-to-paused transition (a repeated pause request while

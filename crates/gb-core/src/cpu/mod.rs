@@ -5,6 +5,7 @@ pub(crate) mod registers;
 #[cfg(test)]
 mod tests;
 
+use crate::debug::{CpuMode, CpuSnapshot};
 use registers::{Flags, Registers};
 
 const INTERRUPT_VECTOR_BASE: u16 = 0x0040;
@@ -68,6 +69,24 @@ impl Cpu {
             state: CpuState::Running,
             ime_delay: 0,
             halt_bug: false,
+        }
+    }
+
+    pub(crate) fn snapshot(&self) -> CpuSnapshot {
+        let mode = match self.state {
+            CpuState::Running => CpuMode::Running,
+            CpuState::Halted => CpuMode::Halted,
+            CpuState::Locked => CpuMode::Locked,
+        };
+        CpuSnapshot {
+            af: self.registers.af(),
+            bc: self.registers.bc(),
+            de: self.registers.de(),
+            hl: self.registers.hl(),
+            sp: self.registers.sp,
+            pc: self.registers.pc,
+            ime: self.ime,
+            mode,
         }
     }
 
