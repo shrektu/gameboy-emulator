@@ -84,13 +84,22 @@ Merged as PR #9 (merge `f8de162`). The three tests in `debug_api.rs` pass with t
 
 ## M9 (debugger window, PR 2 of 3)
 
-On `feature/m9-debugger-window` (2026-12-17, not merged): `cargo fmt --all --check`, `cargo clippy --workspace
+Merged as PR #10 (merge `51592f8`). On `feature/m9-debugger-window` (2026-12-17): `cargo fmt --all --check`, `cargo clippy --workspace
 --all-targets -- -D warnings`, `cargo test --workspace` and `cargo build -p gb-host --target wasm32-unknown-unknown`
 pass, as reported by the implementer; the new tests ran repeatedly without a failure ([[Test suites]]). The window was
 driven by hand on a virtual X display (Xvfb): menu, F5, F11, F10 on a plain instruction, run one frame, a click to set a
 breakpoint, hitting it twice, removing it, both "Go to" fields, wheel scrolling, a narrow window and closing. Not
 checked: Windows, macOS and a native Wayland session. There is no speed measurement for this PR; detached, a frame
 runs through `render_until` with a callback that never stops, which `render_frame` was already defined as.
+
+## M9 (graphics viewer, PR 3 of 3)
+
+On `feature/m9-graphics-viewer` (2026-12-17, not merged): `cargo fmt --all --check`, `cargo clippy --workspace
+--all-targets -- -D warnings` and `cargo test --workspace` pass, as reported by the implementer; the three new tests
+compare the decoded images with rendered frames ([[Test suites]]). The four sub-views were driven by hand on a virtual X
+display (Xvfb) with dmg-acid2: tiles with hover, background with its outline and hover, window, and the scrolled sprite
+grid, also at the minimum window size, and Go to from the Graphics tab. Not checked: a commercial game, Windows, macOS and a native Wayland session. dmg-acid2 changes registers in the
+middle of a frame, so the maps shown at a pause do not look like the final picture; that is the documented limit.
 
 ## M8 (browser build)
 

@@ -2,14 +2,13 @@ use std::collections::BTreeSet;
 
 use eframe::egui;
 
-use super::code_view::CodeView;
-
 const HEADING: &str = "Breakpoints";
 const LIST_ID: &str = "debugger_breakpoints";
 
-pub(crate) fn show(ui: &mut egui::Ui, breakpoints: &mut BTreeSet<u16>, code: &mut CodeView) {
+pub(crate) fn show(ui: &mut egui::Ui, breakpoints: &mut BTreeSet<u16>) -> Option<u16> {
     ui.strong(HEADING);
     let mut removed = None;
+    let mut goto = None;
     egui::ScrollArea::vertical()
         .id_salt(LIST_ID)
         .show(ui, |ui| {
@@ -17,7 +16,7 @@ pub(crate) fn show(ui: &mut egui::Ui, breakpoints: &mut BTreeSet<u16>, code: &mu
                 ui.horizontal(|ui| {
                     ui.monospace(format!("{addr:04X}"));
                     if ui.small_button("Go to").clicked() {
-                        code.goto(addr);
+                        goto = Some(addr);
                     }
                     if ui.small_button("Remove").clicked() {
                         removed = Some(addr);
@@ -28,4 +27,5 @@ pub(crate) fn show(ui: &mut egui::Ui, breakpoints: &mut BTreeSet<u16>, code: &mu
     if let Some(addr) = removed {
         breakpoints.remove(&addr);
     }
+    goto
 }

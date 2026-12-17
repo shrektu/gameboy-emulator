@@ -178,6 +178,20 @@ All native, no test ROM files, run with `cargo test --workspace` ([[gb-desktop d
 
 The window itself is checked only by hand ([[Test results]]).
 
+## Graphics viewer tests (M9, PR 3)
+
+`apps/gb-desktop/src/debugger/graphics/tests.rs`, three native tests through the public functions of the decoding
+([[gb-desktop debugger graphics module]]), each with a small ROM built in memory that writes VRAM, OAM and registers and
+then leaves them constant:
+
+- `background_and_window_match_the_rendered_frame`: three scenes (both tile addressing modes, both map selections, wrapping
+  scroll, WX 47, 7 and 3); the decoded background and window, cropped by the scroll and window rules, equal every pixel
+  the emulator renders.
+- `sprites_match_the_rendered_frame`: four entries with each flip combination and OBP1, in 8 x 8 and 8 x 16, on an empty
+  background; every rendered pixel equals the decoded sprites placed on white.
+- `arbitrary_memory_never_panics`: memory filled with 0x00, 0xFF and a changing pattern, an empty slice and a short slice
+  give images of the right sizes.
+
 ## Debug API tests (M9)
 
 `crates/gb-core/tests/debug_api.rs`, three tests of the debug API through the public `GameBoy` entry points

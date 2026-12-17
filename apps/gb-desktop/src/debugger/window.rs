@@ -1,9 +1,11 @@
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use eframe::egui::{self, Key, Modifiers};
 use gb_core::CpuMode;
 
 use super::code_view::CodeView;
+use super::graphics::GraphicsView;
 use super::memory_view::MemoryView;
 use super::{DebugCommand, DebugSnapshot, breakpoints, registers};
 use crate::emulator::EmulatorHandle;
@@ -11,9 +13,18 @@ use crate::emulator::EmulatorHandle;
 const WINDOW_TITLE: &str = "Debugger";
 const VIEWPORT_KEY: &str = "gb-debugger";
 const WINDOW_SIZE: [f32; 2] = [900.0, 720.0];
+const MIN_WINDOW_SIZE: [f32; 2] = [700.0, 400.0];
 const SIDE_PANEL_WIDTH: f32 = 190.0;
 const MEMORY_PANEL_HEIGHT: f32 = 240.0;
 const WAITING_TEXT: &str = "Waiting for the emulator...";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Code,
+    Graphics,
+}
+
+const TABS: [(Tab, &str); 2] = [(Tab::Code, "Code"), (Tab::Graphics, "Graphics")];
 
 #[derive(Clone, Copy)]
 enum Action {
@@ -34,6 +45,8 @@ pub(crate) struct DebuggerWindow {
     sent: Option<BTreeSet<u16>>,
     code: CodeView,
     memory: MemoryView,
+    graphics: GraphicsView,
+    tab: Tab,
 }
 
 fn shortcut_action(ctx: &egui::Context) -> Option<Action> {
@@ -94,6 +107,8 @@ impl DebuggerWindow {
             sent: None,
             code: CodeView::new(),
             memory: MemoryView::new(),
+            graphics: GraphicsView::new(),
+            tab: Tab::Code,
         }
     }
 
@@ -101,7 +116,8 @@ impl DebuggerWindow {
         let mut open = true;
         let builder = egui::ViewportBuilder::default()
             .with_title(WINDOW_TITLE)
-            .with_inner_size(WINDOW_SIZE);
+            .with_inner_size(WINDOW_SIZE)
+            .with_min_inner_size(MIN_WINDOW_SIZE);
         let id = egui::ViewportId::from_hash_of(VIEWPORT_KEY);
         ctx.show_viewport_immediate(id, builder, |ui, _class| {
             if ui.ctx().input(|input| input.viewport().close_requested()) {
@@ -123,7 +139,7 @@ impl DebuggerWindow {
         if let Some(action) = shortcut.or(clicked) {
             apply(emu, action, paused);
         }
-        match snapshot.as_deref() {
+        match snapshot.as_ref() {
             Some(snapshot) => self.draw_panels(ui, snapshot, paused),
             None => {
                 egui::CentralPanel::default().show(ui, |ui| ui.label(WAITING_TEXT));
@@ -132,19 +148,35 @@ impl DebuggerWindow {
         self.sync_breakpoints(emu);
     }
 
-    fn draw_panels(&mut self, ui: &mut egui::Ui, snapshot: &DebugSnapshot, paused: bool) {
-        egui::Panel::left("debugger_side")
+    fn draw_panels(&mut self, ui: &mut egui::Ui, snapshot: &Arc<DebugSnapshot>, paused: bool) {
+        self.code.note_running(paused);
+        let goto = egui::Panel::left("debugger_side")
             .exact_size(SIDE_PANEL_WIDTH)
             .show(ui, |ui| {
                 registers::show(ui, &snapshot.cpu);
                 ui.separator();
-                breakpoints::show(ui, &mut self.breakpoints, &mut self.code);
+                breakpoints::show(ui, &mut self.breakpoints)
+            })
+            .inner;
+        if let Some(addr) = goto {
+            self.code.goto(addr, paused.then_some(snapshot.cpu.pc));
+            self.tab = Tab::Code;
+        }
+        egui::Panel::top("debugger_tabs").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                for (tab, label) in TABS {
+                    ui.selectable_value(&mut self.tab, tab, label);
+                }
             });
-        egui::Panel::bottom("debugger_memory")
-            .default_size(MEMORY_PANEL_HEIGHT)
-            .show(ui, |ui| self.memory.show(ui, &snapshot.memory));
-        egui::CentralPanel::default().show(ui, |ui| {
-            self.code.show(ui, snapshot, paused, &mut self.breakpoints);
+        });
+        if self.tab == Tab::Code {
+            egui::Panel::bottom("debugger_memory")
+                .default_size(MEMORY_PANEL_HEIGHT)
+                .show(ui, |ui| self.memory.show(ui, &snapshot.memory));
+        }
+        egui::CentralPanel::default().show(ui, |ui| match self.tab {
+            Tab::Code => self.code.show(ui, snapshot, paused, &mut self.breakpoints),
+            Tab::Graphics => self.graphics.show(ui, snapshot),
         });
     }
 

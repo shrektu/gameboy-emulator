@@ -1,7 +1,7 @@
 # Architecture
 
 Status: approved on 2026-12-14. `crates/gb-core`, `crates/gb-host`, `apps/gb-desktop` and `apps/gb-web` exist;
-the desktop debugger window exists (the graphics viewer is planned), `firmware/` and `hardware/` are planned.
+the desktop debugger window with its graphics viewer exists, `firmware/` and `hardware/` are planned.
 
 ## Goals
 
@@ -153,7 +153,21 @@ The debugger (`apps/gb-desktop/src/debugger/`) is split by who runs the code:
   instruction by decoding forward from a few bytes earlier. `hex.rs` parses the hex input leniently.
 - Window. `window.rs` opens a native second window with `Context::show_viewport_immediate`, handles the toolbar and
   the F5, F10 and F11 shortcuts, and owns the breakpoint set; the panels are `registers.rs`, `breakpoints.rs`,
-  `code_view.rs` and `memory_view.rs`. The window sends the whole breakpoint set (`Attach`) whenever it changes.
+  `code_view.rs` and `memory_view.rs`. The window sends the whole breakpoint set (`Attach`) whenever it changes. The
+  central area has two tabs, Code (disassembly and memory) and Graphics; the toolbar, the registers and the breakpoints
+  stay visible in both, and the window has a minimum size.
+- Graphics viewer. `graphics/` shows the tiles, the background and window maps and the 40 sprites of a DMG, read only.
+  `decode.rs` and `sprite_decode.rs` are pure functions over the 64 KiB snapshot slice that return RGBA images and plain
+  data structs; they use no egui and never index out of bounds, whatever the memory holds. The few bit rules of the PPU
+  that they need (2bpp tile rows, signed tile addressing, OAM attributes, 8x16 sprites, the window origin) are written
+  again there with named constants, on purpose: the PPU internals stay private in `gb-core`, and the debugger must not
+  widen that API. Tests render a small ROM with the real core and compare the decoded background, window and sprites with
+  the rendered frame, so the two copies of the rules cannot drift apart. The `*_view.rs` files paint with egui. A texture
+  is rebuilt only for the visible sub-view and only when the snapshot (`Arc::ptr_eq`) or a selector changed, and an
+  existing texture is updated in place with `TextureHandle::set`, nearest-neighbour. The view shows the registers as of the
+  snapshot, so effects changed in the middle of a frame are not visible. The outline of a layer is drawn only while the
+  layer is enabled and the LCD is on, and sprite entries are dimmed when they are off screen, objects are disabled or the
+  LCD is off. The scroll position of the Graphics tab survives a ROM change.
 
 Snapshot flow. `DebugSnapshot` is the CPU snapshot plus all 65,536 bytes read with `GameBoy::peek`. The thread
 publishes it into a shared `Arc<Mutex<Option<Arc<DebugSnapshot>>>>` in `UiLink`, only while a debugger is attached: on
@@ -208,7 +222,7 @@ decoded 0xCA wrongly, and `egui_memory_editor` targets an older egui than 0.38, 
   every cycle.
 - The debugger is tested through `EmulatorHandle` with a small ROM built in memory (breakpoint, step, step over, detach,
   a breakpoint after HALT); the disassembly lengths are compared with the core, and `render_until` is compared with
-  `render_frame` in `gb-host`. The window itself has no automated test.
+  `render_frame` in `gb-host`. The graphics decoding is compared with the pixels of the rendered frame (see above). The window itself has no automated test.
 - `gb-host` and `gb-web` are tested natively with ROMs built in memory; their tests pass the time in as plain
   numbers. The page has no automated tests.
 - A module gets its tests after it works as a whole.

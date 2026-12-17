@@ -4,7 +4,7 @@ A Game Boy emulator written in Rust around one portable core: the same `no_std` 
 desktop, in the browser (WebAssembly) and on a handheld built on a microcontroller (RP2350 first,
 STM32H7 second).
 
-Status: M8. The DMG core passes dmg-acid2, the blargg screenshot, timing and `dmg_sound` ROMs, the mooneye timer, interrupt, DMA, PPU and MBC1/MBC2/MBC5 tests, `mbc3-tester` and `rtc3test`, and runs MBC1, MBC2, MBC3 (with RTC) and MBC5 cartridges in the desktop app (`apps/gb-desktop`) and in the browser (`apps/gb-web`), both with sound, keyboard, gamepad and battery saves. The browser page has been checked with a headless browser script only; nobody has played a game in it yet.
+Status: M9. The DMG core passes dmg-acid2, the blargg screenshot, timing and `dmg_sound` ROMs, the mooneye timer, interrupt, DMA, PPU and MBC1/MBC2/MBC5 tests, `mbc3-tester` and `rtc3test`, and runs MBC1, MBC2, MBC3 (with RTC) and MBC5 cartridges in the desktop app (`apps/gb-desktop`) and in the browser (`apps/gb-web`), both with sound, keyboard, gamepad and battery saves. The desktop app has a debugger window with a graphics viewer. The browser page has been checked with a headless browser script only; nobody has played a game in it yet.
 
 ## Layout
 
@@ -12,7 +12,7 @@ Status: M8. The DMG core passes dmg-acid2, the blargg screenshot, timing and `dm
 | --- | --- | --- |
 | `crates/gb-core` | emulation core (`no_std`, no allocator, no unsafe) | M7 |
 | `crates/gb-host` | code shared by the desktop and browser hosts: save format, autosave, pause clock, RGBA frame | M8 |
-| `apps/gb-desktop` | desktop app and debugger (eframe/egui, cpal, gilrs) | M7, debugger window M9 (graphics viewer planned) |
+| `apps/gb-desktop` | desktop app and debugger (eframe/egui, cpal, gilrs) | M7, debugger with graphics viewer M9 |
 | `apps/gb-web` | WebAssembly library and demo page (wasm-bindgen, TypeScript) | M8 |
 | `firmware/gb-console` | board-independent handheld firmware (Embassy, embedded-hal) | planned |
 | `firmware/boards/*` | one thin binary per board | planned |
@@ -46,7 +46,9 @@ cargo run --release -p gb-desktop -- path/to/rom.gb
 Debugger: **Debug > Debugger** (with a ROM loaded) opens a second window with the registers, a disassembly list, a
 breakpoint list and a read-only memory view. F5 pauses and resumes, F11 steps into, F10 steps over (both only while
 paused, while the debugger window has focus); a click on a disassembly line sets or removes a breakpoint, and the two
-"Go to" fields take a hex address.
+"Go to" fields take a hex address. The **Graphics** tab shows the tiles (with a palette choice), the background and window
+maps (with the visible area outlined) and the 40 sprites, read only, from the registers and memory of the last snapshot; it
+follows the running game and stays usable while paused.
 
 ## Browser page
 
@@ -89,7 +91,7 @@ that the desktop app can read: put it next to the ROM under the same name (`game
 - [x] M6: APU and audio-paced timing; passes blargg `dmg_sound`
 - [x] M7: MBC2, MBC3 with RTC, MBC5
 - [x] M8: browser build
-- [ ] M9: debugger in the desktop app
+- [x] M9: debugger in the desktop app
 - [ ] M10: handheld firmware on a dev board with LCD, I2S audio, SD card and ROM menu
 - [ ] M11: Game Boy Color; passes `cgb-acid2`
 - [ ] M12: save states and link cable

@@ -8,10 +8,33 @@ updated: 2026-12-17
 Part of [[Home]]. One entry per commit, newest first: what changed and why, linked to the notes it touched.
 Rule: every commit adds an entry here (see [[Development]]).
 
-## Unreleased — M9, PR 2 of 3 (debugger window)
+## Unreleased — M9, PR 3 of 3 (graphics viewer)
 
-Milestone M9 ([[Roadmap]]): the second of three pull requests, the debugger window of the desktop app. No commit hash
-and no merge yet for this entry.
+Milestone M9 ([[Roadmap]]): the last of three pull requests; M9 is complete with it. No commit hash and no merge yet for
+this entry.
+
+- The debugger window's central area gets two tabs, Code and Graphics ([[gb-desktop debugger window module]]). Graphics
+  has four sub-views, all read only and DMG only, from the snapshot of the registers and memory ([[gb-desktop debugger graphics module]]):
+  Tiles (384 tiles, a palette choice Plain, BGP, OBP0 or OBP1, hover with address, number and ids in both modes),
+  Background and Window (the full 256 x 256 map with map, tile data area, position and LCDC state, a red outline of the
+  visible area, hover with column, row, map address, tile id and tile address) and Sprites (the 40 OAM entries in a
+  scrollable grid, flips and palette applied, entries that are not on screen dimmed, including all of them when objects are disabled or the LCD is off, with a status line above the grid). One zoom slider serves the first three.
+- Decoding is pure (no egui) in `decode.rs` and `sprite_decode.rs`; the few PPU bit rules are repeated there on purpose
+  because the PPU internals stay private in `gb-core`. Textures are rebuilt only for the visible sub-view and only when
+  the snapshot or a selector changes, and updated in place.
+- The outline is drawn only for an enabled layer while the LCD is on; hovering the very edge of an image gives no cell; the scroll position of the Graphics tab survives a ROM change; the debugger window has a minimum size of 700 x 400.
+- Tests ([[Test suites]], [[Test results]]): the decoded background and window, and the sprites, are compared with the pixels
+  the emulator renders for a small ROM; arbitrary memory never panics and gives images of the right size.
+- Limitations: registers as of the snapshot, so mid-frame effects (dmg-acid2) are not visible; no model of the
+  ten-sprites-per-line limit or of priority between sprites. Checked on a virtual X display with dmg-acid2; not checked
+  with a commercial game, on Windows, macOS or a native Wayland session.
+- Vault and docs: new note [[gb-desktop debugger graphics module]]; changed [[gb-desktop debugger overview]],
+  [[gb-desktop debugger window module]], [[gb-desktop overview]], [[Using the debugger]], [[Roadmap]], [[Home]],
+  [[Test suites]], [[Test results]]; `docs/ARCHITECTURE.md` and the README.
+
+## M9, PR 2 of 3 (merged as PR #10, merge `51592f8`)
+
+Milestone M9 ([[Roadmap]]): the second of three pull requests, the debugger window of the desktop app.
 
 - Menu Debug > Debugger opens a separate native window ([[gb-desktop debugger window module]], [[Using the debugger]]):
   toolbar with Pause or Resume (F5), Step into (F11), Step over (F10) and Run one frame; registers, flags, IME and CPU
