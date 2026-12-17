@@ -1,16 +1,17 @@
 ---
 tags: [code, gb-desktop, ui]
-updated: 2026-12-15
+updated: 2026-12-17
 ---
 
 # gb-desktop app module
 
-Part of [[Home]]; see [[gb-desktop overview]]. File: `apps/gb-desktop/src/app.rs` (202 lines).
+Part of [[Home]]; see [[gb-desktop overview]]. File: `apps/gb-desktop/src/app.rs` (204 lines).
 
 ## Responsibility
 
 `GbApp` is the `eframe::App`: menus, the picture, drag-and-drop, error and warning display, and the lifecycle of
-the `EmulatorHandle` ([[gb-desktop emulator module]]).
+the `EmulatorHandle` ([[gb-desktop emulator module]]). The frame size `FRAME_BYTE_LEN` comes from `gb-host` since M8
+([[gb-host overview]]).
 
 ## Items
 

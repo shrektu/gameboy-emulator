@@ -1,6 +1,6 @@
 ---
 tags: [code, gb-desktop, audio, pacing]
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # gb-desktop audio module
@@ -39,7 +39,8 @@ and the audio governor inside `apps/gb-desktop/src/emulator.rs` ([[gb-desktop em
   frame; `queued_frames()` is `capacity - producer.slots()` (rtrb's `slots()` returns the **free** slots, not the
   queued ones); `target_frames()` is `max(base target, largest callback seen + one GB frame)` capped at the ring
   capacity minus one GB frame.
-- `run_loop` runs `gb.run_frame(&mut sink, &mut a.sink)` while audio is active and `NullAudio` otherwise.
+- `run_loop` calls `sink.render_frame(&mut gb, &mut a.sink)` (`RgbaVideoSink` from [[gb-host overview]]) while audio is
+  active and passes `NullAudio` otherwise.
 - After each frame: when the queue is below half of the target (`AUDIO_CATCHUP_DIVISOR` 2) the wall-clock deadline
   is reset and no sleep happens; otherwise `sleep_wall_clock` (the M5 deadline logic, reset when more than 4
   frames behind) runs, then `wait_for_audio` sleeps in 1 ms steps while the queue is above the target.

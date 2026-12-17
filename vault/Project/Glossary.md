@@ -1,6 +1,6 @@
 ---
 tags: [project, glossary]
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # Glossary
@@ -74,4 +74,9 @@ code.
 - **HAL**: hardware abstraction layer of an MCU (embassy-rp, embassy-stm32).
 - **Embassy**: async embedded framework used for the firmware plan ([[Toolchain and crates]]).
 - **RP2350 / RP2040 / STM32H7**: candidate microcontrollers ([[MCU performance]]).
+- **Host**: a program around the core that provides picture, sound, input and storage: the desktop app, the browser page, later the handheld ([[gb-host overview]]).
+- **AudioWorklet**: browser code that runs on the audio thread and fills the sound output ([[gb-web audio-processor module]]).
+- **Underrun**: the audio output asks for samples and the queue is empty, heard as a gap ([[gb-web audio module]]).
+- **COOP / COEP**: HTTP response headers that a page needs before it may use `SharedArrayBuffer` ([[ADR-0012 Browser pacing audio transport and saves]]).
+- **IndexedDB**: the browser's built-in database; holds the battery saves of the page ([[gb-web storage module]]).
 - **ADR**: architecture decision record, the notes under Decisions.

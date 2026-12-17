@@ -1,6 +1,6 @@
 ---
 tags: [hardware, rtc, mbc3]
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # RTC
@@ -60,7 +60,7 @@ the next unit; hours rolling over carries into the day counter. This is what the
 returns it, `set_rtc` replaces it (masked and sanitised; the T-cycle remainder is cleared) and `advance_rtc(seconds)`
 adds elapsed real time while the emulator was not running: it does nothing while the clock is halted and applies
 the whole amount through the same rollover rules in one step ([[machine module]]). `RtcState::registers()` and
-`from_registers` convert to and from the five register bytes ([[gb-desktop battery module]]).
+`from_registers` convert to and from the five register bytes ([[gb-host overview]] stores them in the save file).
 
 ## Not modelled
 

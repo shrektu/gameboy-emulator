@@ -1,6 +1,6 @@
 ---
 tags: [testing, suites]
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # Test suites
@@ -98,8 +98,8 @@ screenshot ROMs by frame comparison.
   that a halted clock does not advance.
 - `tests/common/mod.rs` gained `write_header_checksum` for ROMs built in tests; `tests/audio.rs` and
   `tests/joypad.rs` now use it instead of private copies.
-- `apps/gb-desktop`: battery footer tests ([[gb-desktop battery module]]) and the emulator RTC round-trip test
-  ([[gb-desktop emulator module]]).
+- `apps/gb-desktop`: the emulator RTC round-trip test ([[gb-desktop emulator module]]). The footer test of M7 moved to
+  `gb-host` in M8 (see below).
 
 ## blargg dmg_sound (M6)
 
@@ -148,6 +148,19 @@ Two unit tests live inside the `gb-desktop` crate and run with `cargo test --wor
 Not covered automatically: the window, menus, drag-and-drop, keyboard and gamepad input, and pacing. Only a manual
 check exists: on 2026-12-15 Sebastian ran the app on dmg-acid2 and the picture was correct ([[Test results]]).
 
+## gb-host and gb-web unit tests (M8)
+
+Native tests that run with `cargo test --workspace`. They need no test ROM files and pass the time in as numbers, so they
+do not wait for real time.
+
+- `gb-host` ([[gb-host overview]]): `autosave_and_pause_clock_behaviour`, `encode_then_decode_rtc_roundtrip` and
+  `parse_44_byte_rtc_footer`.
+- `gb-web` ([[gb-web emulator module]]): `wall_clock_pacing_renders_about_60_fps_and_caps_catchup`,
+  `audio_governor_skips_when_full_and_refills_when_empty` and `mbc3_flush_save_roundtrip_advances_rtc`.
+
+The page has no automated tests. CI only type-checks and builds it ([[Development]]). The headless browser script used for
+the checks in [[Test results]] is local and not in the repository.
+
 ## Joypad tests
 
 `tests/joypad.rs` builds tiny 32 KiB ROMs in memory (valid header checksum, a JOYPAD handler at 0x0060, a
@@ -191,6 +204,7 @@ cargo test -p gb-core --test screenshots
 cargo test -p gb-core --test audio
 cargo test -p gb-core --test rtc
 cargo test -p gb-desktop
+cargo test -p gb-host -p gb-web
 cargo test -p gb-core sm83_single_step_tests
 ```
 

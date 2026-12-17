@@ -1,6 +1,6 @@
 ---
 tags: [workflow, development, ci]
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # Development
@@ -27,7 +27,7 @@ cargo build -p gb-core --target thumbv8m.main-none-eabihf
 cargo build -p gb-core --target wasm32-unknown-unknown
 ```
 
-These are the commands in `README.md` and, in this order, the steps of the CI job.
+These are the commands in `README.md` and, in this order, the steps of the CI job `check`.
 
 ## Building the desktop app
 
@@ -53,9 +53,26 @@ UI code: the implementer first wrote against an older egui API (`update`, `TopBo
 `App::ui`, `egui::Panel::top`, a one-argument `on_exit` and `DroppedFile::path()`. Check the registry sources of
 the pinned version before writing UI code ([[gb-desktop app module]]).
 
+## Building the browser page
+
+Tools: the pinned Rust toolchain (it includes `wasm32-unknown-unknown`), wasm-pack 0.15 (CI uses 0.15.1), Node in the
+version of `apps/gb-web/www/.node-version` (24), and pnpm in the version of the `packageManager` field in
+`apps/gb-web/www/package.json` (12.14.0).
+
+```sh
+cd apps/gb-web/www
+pnpm install
+pnpm build:wasm
+pnpm dev
+```
+
+`pnpm build:wasm` has to run before `pnpm dev` and `pnpm build`, because the page imports the generated `src/pkg`, and
+again after every Rust change. What each command does: [[gb-web overview]]. GitHub Pages deploy is not set up; it waits
+until the repository is public.
+
 ## CI (`.github/workflows/ci.yml`)
 
-Triggers: push to `master` and every pull request. One job `check` on `ubuntu-latest`:
+Triggers: push to `master` and every pull request. Two jobs on `ubuntu-latest`. The job `check`:
 
 1. checkout, `rustup toolchain install`, `Swatinem/rust-cache`, install `libudev-dev` (added in M5) and `libasound2-dev` (added in M6);
 2. `cargo fmt --all --check`;
@@ -63,6 +80,16 @@ Triggers: push to `master` and every pull request. One job `check` on `ubuntu-la
 4. cache `test-roms` keyed on the hash of `scripts/fetch-test-roms.sh`, then run the script;
 5. `cargo test --workspace`;
 6. the three cross builds of `gb-core`.
+
+The job `web` (M8), in `apps/gb-web/www`:
+
+1. checkout, Rust toolchain and cache, wasm-pack, pnpm and Node in the versions above;
+2. `pnpm install --frozen-lockfile`;
+3. `pnpm build:wasm`;
+4. `pnpm build`, which includes the TypeScript type check;
+5. `pnpm format:check`.
+
+The native tests of `gb-host` and `gb-web` run in `check` with the rest of the workspace.
 
 ## Why three cross builds
 

@@ -24,3 +24,27 @@ jobs:
       - run: cargo build -p gb-core --target thumbv6m-none-eabi
       - run: cargo build -p gb-core --target thumbv8m.main-none-eabihf
       - run: cargo build -p gb-core --target wasm32-unknown-unknown
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack@0.15.1
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: apps/gb-web/www/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: apps/gb-web/www/.node-version
+          cache: pnpm
+          cache-dependency-path: apps/gb-web/www/pnpm-lock.yaml
+      - working-directory: apps/gb-web/www
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build:wasm
+          pnpm build
+          pnpm format:check

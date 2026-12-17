@@ -1,6 +1,7 @@
 # Architecture
 
-Status: approved on 2026-12-14. Only `crates/gb-core` exists.
+Status: approved on 2026-12-14. `crates/gb-core`, `crates/gb-host`, `apps/gb-desktop` and `apps/gb-web` exist;
+the desktop debugger, `firmware/` and `hardware/` are planned.
 
 ## Goals
 
@@ -15,6 +16,7 @@ Status: approved on 2026-12-14. Only `crates/gb-core` exists.
 
 ```
 crates/gb-core         emulation core
+crates/gb-host         code shared by the desktop and browser hosts
 apps/gb-desktop        desktop app and debugger
 apps/gb-web            WebAssembly library and demo page
 firmware/gb-console    board-independent handheld firmware
@@ -79,6 +81,18 @@ as on hardware. A bank number out of range wraps to the banks that exist. A ROM 
 unsupported mapper, or a RAM buffer smaller than the header asks for is rejected at construction with a
 `CartridgeError`.
 
+## gb-host
+
+What the desktop and the browser host would otherwise both implement. It uses `std`, depends on `gb-core` only,
+and does no I/O and reads no clock: every function that needs the time takes it as an argument.
+
+| Module | Responsibility |
+| --- | --- |
+| `save` | `encode` and `decode` for the `.sav` format: cartridge RAM, plus the 48-byte clock footer for RTC cartridges |
+| `autosave` | `AutoSave` decides when a save is due: it checks every 2 s whether the RAM changed, and is due every 60 s for a cartridge with a clock |
+| `clock` | `PauseState` adds the time spent paused to the cartridge clock; `restore_rtc` adds the time since the save |
+| `frame` | `RgbaVideoSink` collects a frame as RGBA8888; a frame that delivered no line (LCD off) becomes white |
+
 ## Dependency rules
 
 - Everything a real Game Boy does lives in `gb-core` and nowhere else. Hosts do presentation, pacing,
@@ -90,19 +104,46 @@ unsupported mapper, or a RAM buffer smaller than the header asks for is rejected
   requests between them. Only `GameBoy` (from `machine`), the input type `Buttons`, the cartridge header
   types `CartridgeHeader` and `CartridgeError`, and the `video` module (pixel type, screen size, DMG shades,
   conversions, `VideoSink`) are public.
-- Hosts depend on `gb-core` and never on each other.
+- Hosts depend on `gb-core` and never on each other. `gb-desktop` and `gb-web` also depend on `gb-host`, which
+  depends on `gb-core` only.
 - `gb-console` depends on `gb-core` and on the `embedded-hal`, `embedded-hal-async` and
   `embedded-graphics` traits, never on a HAL crate. Board crates depend on `gb-console` and one HAL.
-- Code shared between the desktop and the browser host is moved to a `crates/gb-host` crate when the
-  second host first needs it, not before.
+- Code goes into `gb-host` when both the desktop and the browser host need it, not before. It must build for
+  `wasm32-unknown-unknown`, so it never calls `Instant::now` or `SystemTime::now`.
 
 ## Hosts
 
 | Host | Stack |
 | --- | --- |
 | Desktop | eframe/egui 0.38 for the window, the picture and the debugger; cpal 0.18 for audio; gilrs 0.11 for gamepads; rfd for file dialogs. Emulation runs on its own thread; frames are spaced by the wall clock and the fill level of the audio ring (cpal 0.18 + rtrb) corrects the drift: above the target it waits, below half the target it skips the sleep; without a usable audio device, or after the stream stalls for 1 s or fails, it falls back to wall-clock pacing alone. For an RTC cartridge, `.sav` stores RAM followed by the 48-byte BGB/VBA-M footer (5 current + 5 latched registers as u32 LE, then a u64 Unix timestamp; the 44-byte form with a u32 timestamp is also read). On load the clock is advanced by the time since the timestamp; the clock is saved every 60 s, and on pause and exit, and time spent paused is added on resume unless the game halted it. |
-| Browser | wasm-bindgen 0.2 built with wasm-pack 0.15, exporting one class. A TypeScript and Vite page draws to a 2D canvas, plays audio through an AudioWorklet, reads the Gamepad API and keeps saves in IndexedDB. No egui in the browser bundle. |
+| Browser | wasm-bindgen 0.2 built with wasm-pack 0.15, exporting the class `Emulator` and the enum `Button`. A TypeScript and Vite page draws to a 2D canvas, plays audio through an AudioWorklet, reads the Gamepad API and keeps saves in IndexedDB. No egui in the browser bundle. Details below. |
 | Handheld | Embassy (embassy-rp 0.10 or embassy-stm32 0.6), embedded-hal 1.0, defmt and probe-rs. One core emulates; the other pushes lines to the LCD by DMA and feeds an I2S DAC. embedded-sdmmc reads ROMs and saves from an SD card; a ROM is copied to flash and executed in place. embedded-graphics draws the menu. |
+
+### Browser host
+
+- **Split.** Rust (`apps/gb-web/src`) runs the core, decides how many frames to emulate and when a save is due.
+  The page (`apps/gb-web/www`) owns everything the browser provides: animation frames, canvas, audio, input,
+  files and storage. On every `requestAnimationFrame` the page calls `Emulator::run` with the current time and
+  the number of queued audio frames, then draws the picture, posts the new samples and stores a save if one is
+  due.
+- **Time.** `wasm32-unknown-unknown` has no working `Instant` or `SystemTime`, so the page passes the time in:
+  `performance.now()` for pacing and save intervals, Unix time for save timestamps and for the time spent paused,
+  because `performance.now()` can stop while the computer sleeps.
+- **Pacing with audio.** `Pacer` (`src/pacing.rs`) emulates as many frames as needed to bring the audio queue up
+  to a target. The target is the longest interval between calls seen in the current 5 s window plus one Game Boy
+  frame, kept between 3 and 8 frames. When several frames are due, only the last one is rendered.
+- **Pacing without audio.** While the audio context is not running (blocked by the autoplay policy, or failed),
+  frames follow a wall-clock deadline, at most 4 per call; after that the deadline restarts from now.
+- **Audio transport.** Samples go to the AudioWorklet as transferred `Float32Array`s through `postMessage`; the
+  worklet keeps a ring of 1 s and reports its level about every 20 ms. There is no `SharedArrayBuffer`, because
+  it needs COOP and COEP response headers that static hosting such as GitHub Pages cannot set.
+- **Saves.** Battery saves live in IndexedDB under the SHA-256 of the ROM. Stored, exported and imported data use
+  the `gb-host` format, so the files are interchangeable with the desktop `.sav`. A stored save that cannot be
+  decoded is copied to a backup key before the game starts with empty RAM.
+- **Hidden tab.** When the page is hidden, emulation pauses and the save is written. Saving on `pagehide` is best
+  effort: the browser may end the page before the write finishes.
+- **Secure context.** The page refuses to start outside HTTPS or `localhost`, because AudioWorklet and
+  `crypto.subtle` exist only there.
 
 ## Tests
 
@@ -113,6 +154,8 @@ unsupported mapper, or a RAM buffer smaller than the header asks for is rejected
   `scripts/fetch-test-roms.sh`.
 - The CPU alone is checked against the SingleStepTests `sm83` JSON vectors, using a `Bus` that records
   every cycle.
+- `gb-host` and `gb-web` are tested natively with ROMs built in memory; their tests pass the time in as plain
+  numbers. The page has no automated tests.
 - A module gets its tests after it works as a whole.
 
 ## Conventions
@@ -120,7 +163,8 @@ unsupported mapper, or a RAM buffer smaller than the header asks for is rejected
 - Rust edition 2024. The toolchain and the cross targets are pinned in `rust-toolchain.toml`.
 - CI runs `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, and builds `gb-core` for
   `thumbv6m-none-eabi`, `thumbv8m.main-none-eabihf` and `wasm32-unknown-unknown`. Those three builds are
-  what keep the core portable.
+  what keep the core portable. A second job, `web`, builds the WebAssembly package and the page, which includes
+  the TypeScript type check, and checks the page's formatting.
 - No comments in code. Register addresses, bit masks and timing constants are named constants; register
   layouts are `bitflags` types or enums.
 - A new mapper is one module in `cartridge` implementing the `Mbc` trait from `banking.rs`, one `Mapper` variant (`Mapper::for_header`), and one row in the header's `MapperLimits` table. A new host is one crate under `apps/`

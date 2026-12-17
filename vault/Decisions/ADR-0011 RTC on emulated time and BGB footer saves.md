@@ -1,6 +1,6 @@
 ---
 tags: [adr, decision, rtc, saves]
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # ADR-0011 RTC on emulated time and BGB footer saves
@@ -43,7 +43,8 @@ clock across sessions and, ideally, share saves with other emulators.
   clock.
 - Saves from BGB or VBA-M can be loaded (and the reverse), subject to the registers being truncated to 8 bits
   and the sub-second counter not being stored.
-- Each host must do its own bookkeeping of elapsed real time (the future browser and handheld hosts need an
-  equivalent of `unix_timestamp_now` and a footer or another store).
+- Each host must do its own bookkeeping of elapsed real time. Since M8 the footer code and
+  the pause bookkeeping live in `gb-host` ([[gb-host overview]]) and the browser host stores the same format
+  ([[ADR-0012 Browser pacing audio transport and saves]]); the handheld host still needs a time source and a store.
 - A clock that advances by whole seconds on load can lose a fraction of a second per session.
 - Open question: whether the handheld host should keep the clock with a hardware RTC or the same save footer.

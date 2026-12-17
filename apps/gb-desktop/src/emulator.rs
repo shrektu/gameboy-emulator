@@ -7,8 +7,10 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 use gb_core::audio::{AudioSink, NullAudio};
-use gb_core::video::{DMG_SHADES, Pixel, SCREEN_HEIGHT, SCREEN_WIDTH, VideoSink, to_rgba8888};
 use gb_core::{Buttons, CartridgeError, CartridgeHeader, GameBoy, RtcState};
+use gb_host::autosave::AutoSave;
+use gb_host::clock::{PauseState, restore_rtc};
+use gb_host::frame::{FRAME_BYTE_LEN, RgbaVideoSink};
 use rtrb::Producer;
 
 use crate::audio::{AudioFlags, AudioOutput};
@@ -19,17 +21,12 @@ const CPU_CLOCK_HZ: u64 = 4_194_304;
 const NANOS_PER_SEC: u64 = 1_000_000_000;
 const FRAME_DURATION: Duration = cycles_to_duration(T_CYCLES_PER_FRAME);
 const MAX_FRAMES_BEHIND: u32 = 4;
-const SAVE_INTERVAL: Duration = Duration::from_secs(2);
-const RTC_SAVE_INTERVAL: Duration = Duration::from_secs(60);
 const DEFAULT_SAMPLE_RATE: u32 = 48_000;
 const PACING_TARGET_FRAMES: u64 = 3;
 const SINGLE_FRAME: u64 = 1;
 const AUDIO_WAIT_SLEEP: Duration = Duration::from_millis(1);
 const AUDIO_STALL_TIMEOUT: Duration = Duration::from_secs(1);
 const AUDIO_CATCHUP_DIVISOR: usize = 2;
-const RGBA_BYTES_PER_PIXEL: usize = 4;
-const ROW_BYTE_LEN: usize = SCREEN_WIDTH * RGBA_BYTES_PER_PIXEL;
-pub const FRAME_BYTE_LEN: usize = ROW_BYTE_LEN * SCREEN_HEIGHT;
 
 type Machine = GameBoy<Vec<u8>, Vec<u8>>;
 
@@ -54,71 +51,30 @@ impl std::fmt::Display for StartError {
     }
 }
 
-struct RgbaVideoSink {
-    pixels: Vec<u8>,
-    delivered_any: bool,
-}
-
-impl RgbaVideoSink {
-    fn new() -> Self {
-        Self {
-            pixels: vec![0; FRAME_BYTE_LEN],
-            delivered_any: false,
-        }
-    }
-
-    fn reset_frame(&mut self) {
-        self.delivered_any = false;
-    }
-
-    fn fill_white(&mut self) {
-        self.pixels
-            .as_chunks_mut::<RGBA_BYTES_PER_PIXEL>()
-            .0
-            .fill(to_rgba8888(DMG_SHADES[0]));
-    }
-}
-
-impl VideoSink for RgbaVideoSink {
-    fn line(&mut self, y: u8, pixels: &[Pixel; SCREEN_WIDTH]) {
-        self.delivered_any = true;
-        let row = usize::from(y);
-        if row >= SCREEN_HEIGHT {
-            return;
-        }
-        let row_start = row * ROW_BYTE_LEN;
-        let row_bytes = &mut self.pixels[row_start..row_start + ROW_BYTE_LEN];
-        let row_pixels = row_bytes.as_chunks_mut::<RGBA_BYTES_PER_PIXEL>().0;
-        for (rgba, &pixel) in row_pixels.iter_mut().zip(pixels) {
-            *rgba = to_rgba8888(pixel);
-        }
-    }
-}
-
 struct BatteryState {
     path: PathBuf,
-    last_saved: Vec<u8>,
-    last_check: Instant,
-    last_rtc_save: Instant,
+    autosave: AutoSave,
     warning: Arc<Mutex<Option<String>>>,
 }
 
 impl BatteryState {
-    fn maybe_save(&mut self, gb: &Machine) {
-        if self.last_check.elapsed() < SAVE_INTERVAL {
-            return;
+    fn maybe_save(&mut self, gb: &Machine, origin: Instant) {
+        let ram = gb.cartridge_ram();
+        let rtc = gb.rtc();
+        if self.autosave.due(origin.elapsed(), ram, rtc) {
+            self.write_save(origin, ram, rtc);
         }
-        self.last_check = Instant::now();
-        let rtc_due = self.last_rtc_save.elapsed() >= RTC_SAVE_INTERVAL;
-        self.save_if_dirty(gb.cartridge_ram(), gb.rtc(), rtc_due);
     }
 
-    fn save_if_dirty(&mut self, ram: &[u8], rtc: Option<RtcState>, force_rtc: bool) {
-        let ram_dirty = ram != self.last_saved.as_slice();
-        let rtc_due = force_rtc && rtc.is_some();
-        if !ram_dirty && !rtc_due {
-            return;
+    fn save_if_dirty(&mut self, gb: &Machine, origin: Instant) {
+        let ram = gb.cartridge_ram();
+        let rtc = gb.rtc();
+        if self.autosave.dirty(ram, rtc, true) {
+            self.write_save(origin, ram, rtc);
         }
+    }
+
+    fn write_save(&mut self, origin: Instant, ram: &[u8], rtc: Option<RtcState>) {
         if let Err(err) =
             battery::store_with_rtc(&self.path, ram, rtc, battery::unix_timestamp_now())
         {
@@ -131,11 +87,7 @@ impl BatteryState {
             return;
         }
         *lock(&self.warning) = None;
-        self.last_saved.clear();
-        self.last_saved.extend_from_slice(ram);
-        if rtc.is_some() {
-            self.last_rtc_save = Instant::now();
-        }
+        self.autosave.saved(origin.elapsed(), ram, rtc.is_some());
     }
 }
 
@@ -233,9 +185,7 @@ impl EmulatorHandle {
         };
         let mut gb = GameBoy::new(rom, ram, sample_rate).map_err(StartError::Cartridge)?;
         if let Some(rtc) = loaded_rtc {
-            gb.set_rtc(rtc.state);
-            let elapsed = battery::unix_timestamp_now().saturating_sub(rtc.timestamp);
-            gb.advance_rtc(elapsed);
+            restore_rtc(&mut gb, rtc, battery::unix_timestamp_now());
         }
 
         let frame = Arc::new(Mutex::new(vec![0; FRAME_BYTE_LEN]));
@@ -244,9 +194,7 @@ impl EmulatorHandle {
         let (tx, rx) = mpsc::channel();
         let battery = can_save.then(|| BatteryState {
             path: resolved_path,
-            last_saved,
-            last_check: Instant::now(),
-            last_rtc_save: Instant::now(),
+            autosave: AutoSave::new(&last_saved, Duration::ZERO),
             warning: Arc::clone(&save_warning),
         });
 
@@ -306,51 +254,9 @@ fn frames_to_samples(sample_rate: u32, gb_frames: u64) -> usize {
     ((u64::from(sample_rate) * T_CYCLES_PER_FRAME * gb_frames) / CPU_CLOCK_HZ) as usize
 }
 
-fn save_battery(battery: &mut Option<BatteryState>, gb: &Machine) {
+fn save_battery(battery: &mut Option<BatteryState>, gb: &Machine, origin: Instant) {
     if let Some(bat) = battery.as_mut() {
-        bat.save_if_dirty(gb.cartridge_ram(), gb.rtc(), true);
-    }
-}
-
-struct PauseState {
-    paused_at: Option<Instant>,
-    rtc_remainder: Duration,
-}
-
-impl PauseState {
-    fn new() -> Self {
-        Self {
-            paused_at: None,
-            rtc_remainder: Duration::ZERO,
-        }
-    }
-
-    fn is_paused(&self) -> bool {
-        self.paused_at.is_some()
-    }
-
-    fn set_paused(&mut self, paused: bool, gb: &mut Machine) {
-        if paused {
-            self.paused_at.get_or_insert_with(Instant::now);
-        } else {
-            self.advance_rtc(gb);
-        }
-    }
-
-    fn advance_rtc(&mut self, gb: &mut Machine) {
-        let Some(start) = self.paused_at.take() else {
-            return;
-        };
-        if gb.rtc().is_none_or(|rtc| rtc.halted) {
-            self.rtc_remainder = Duration::ZERO;
-            return;
-        }
-        let total = self.rtc_remainder + start.elapsed();
-        let whole_secs = total.as_secs();
-        self.rtc_remainder = total - Duration::from_secs(whole_secs);
-        if whole_secs > 0 {
-            gb.advance_rtc(whole_secs);
-        }
+        bat.save_if_dirty(gb, origin);
     }
 }
 
@@ -361,26 +267,29 @@ fn apply_command(
     battery: &mut Option<BatteryState>,
     pause: &mut PauseState,
     deadline: &mut Instant,
+    origin: Instant,
 ) -> ControlFlow<()> {
     match cmd {
         Command::SetButtons(buttons) => gb.set_buttons(buttons),
         Command::SetPaused(p) => {
+            let now = origin.elapsed();
             let was_paused = pause.is_paused();
-            pause.set_paused(p, gb);
+            pause.set_paused(p, now, gb);
             if let Some(a) = audio {
                 a.set_muted(p);
             }
             if p && !was_paused {
-                save_battery(battery, gb);
+                save_battery(battery, gb, origin);
             }
             *deadline = Instant::now() + FRAME_DURATION;
         }
         Command::Stop => {
+            let now = origin.elapsed();
             if let Some(a) = audio {
                 a.set_muted(true);
             }
-            pause.advance_rtc(gb);
-            save_battery(battery, gb);
+            pause.advance_rtc(now, gb);
+            save_battery(battery, gb, origin);
             return ControlFlow::Break(());
         }
     }
@@ -394,12 +303,13 @@ fn wait_for_audio(
     battery: &mut Option<BatteryState>,
     pause: &mut PauseState,
     deadline: &mut Instant,
+    origin: Instant,
 ) -> ControlFlow<()> {
     let mut last_queued = audio.queued_frames();
     let mut last_progress = Instant::now();
     while audio.is_active() && audio.queued_frames() > audio.target_frames() {
         while let Ok(cmd) = rx.try_recv() {
-            apply_command(cmd, gb, Some(audio), battery, pause, deadline)?;
+            apply_command(cmd, gb, Some(audio), battery, pause, deadline, origin)?;
         }
         if pause.is_paused() {
             break;
@@ -440,7 +350,8 @@ fn run_loop(
 ) {
     let mut sink = RgbaVideoSink::new();
     let mut pause = PauseState::new();
-    let mut deadline = Instant::now() + FRAME_DURATION;
+    let origin = Instant::now();
+    let mut deadline = origin + FRAME_DURATION;
 
     loop {
         while let Ok(cmd) = rx.try_recv() {
@@ -451,6 +362,7 @@ fn run_loop(
                 &mut battery,
                 &mut pause,
                 &mut deadline,
+                origin,
             )
             .is_break()
             {
@@ -467,6 +379,7 @@ fn run_loop(
                 &mut battery,
                 &mut pause,
                 &mut deadline,
+                origin,
             )
             .is_break()
             {
@@ -475,20 +388,16 @@ fn run_loop(
             continue;
         }
 
-        sink.reset_frame();
         let cycles = match audio.as_mut().filter(|a| a.is_active()) {
-            Some(a) => gb.run_frame(&mut sink, &mut a.sink),
-            None => gb.run_frame(&mut sink, &mut NullAudio),
+            Some(a) => sink.render_frame(&mut gb, &mut a.sink),
+            None => sink.render_frame(&mut gb, &mut NullAudio),
         };
-        if !sink.delivered_any {
-            sink.fill_white();
-        }
-        lock(&frame).copy_from_slice(&sink.pixels);
+        lock(&frame).copy_from_slice(sink.pixels());
         if let Some(ctx) = ctx.as_ref() {
             ctx.request_repaint();
         }
         if let Some(bat) = battery.as_mut() {
-            bat.maybe_save(&gb);
+            bat.maybe_save(&gb, origin);
         }
 
         let frame_time = cycles_to_duration(u64::from(cycles));
@@ -497,8 +406,16 @@ fn run_loop(
                 deadline = Instant::now() + frame_time;
             } else {
                 sleep_wall_clock(&mut deadline, frame_time);
-                if wait_for_audio(&rx, &mut gb, a, &mut battery, &mut pause, &mut deadline)
-                    .is_break()
+                if wait_for_audio(
+                    &rx,
+                    &mut gb,
+                    a,
+                    &mut battery,
+                    &mut pause,
+                    &mut deadline,
+                    origin,
+                )
+                .is_break()
                 {
                     return;
                 }

@@ -1,0 +1,16 @@
+[package]
+name = "gb-host"
+description = "Host-side helpers shared by the desktop and browser hosts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+test-rom = []
+
+[dependencies]
+gb-core = { path = "../gb-core" }
+
+[lints]
+workspace = true

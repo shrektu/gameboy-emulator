@@ -4,15 +4,16 @@ A Game Boy emulator written in Rust around one portable core: the same `no_std` 
 desktop, in the browser (WebAssembly) and on a handheld built on a microcontroller (RP2350 first,
 STM32H7 second).
 
-Status: M7. The DMG core passes dmg-acid2, the blargg screenshot, timing and `dmg_sound` ROMs, the mooneye timer, interrupt, DMA, PPU and MBC1/MBC2/MBC5 tests, `mbc3-tester` and `rtc3test`, and runs MBC1, MBC2, MBC3 (with RTC) and MBC5 cartridges in the desktop app (`apps/gb-desktop`) with sound, keyboard, gamepad and battery saves.
+Status: M8. The DMG core passes dmg-acid2, the blargg screenshot, timing and `dmg_sound` ROMs, the mooneye timer, interrupt, DMA, PPU and MBC1/MBC2/MBC5 tests, `mbc3-tester` and `rtc3test`, and runs MBC1, MBC2, MBC3 (with RTC) and MBC5 cartridges in the desktop app (`apps/gb-desktop`) and in the browser (`apps/gb-web`), both with sound, keyboard, gamepad and battery saves. The browser page has been checked with a headless browser script only; nobody has played a game in it yet.
 
 ## Layout
 
 | Path | What | State |
 | --- | --- | --- |
-| `crates/gb-core` | emulation core (`no_std`, no allocator, no unsafe) | M3 |
-| `apps/gb-desktop` | desktop app and debugger (eframe/egui, cpal, gilrs) | M5 |
-| `apps/gb-web` | WebAssembly library and demo page (wasm-bindgen, TypeScript) | planned |
+| `crates/gb-core` | emulation core (`no_std`, no allocator, no unsafe) | M7 |
+| `crates/gb-host` | code shared by the desktop and browser hosts: save format, autosave, pause clock, RGBA frame | M8 |
+| `apps/gb-desktop` | desktop app and debugger (eframe/egui, cpal, gilrs) | M7, debugger planned |
+| `apps/gb-web` | WebAssembly library and demo page (wasm-bindgen, TypeScript) | M8 |
 | `firmware/gb-console` | board-independent handheld firmware (Embassy, embedded-hal) | planned |
 | `firmware/boards/*` | one thin binary per board | planned |
 | `hardware/` | handheld PCB (KiCad) | planned |
@@ -36,9 +37,41 @@ cargo build -p gb-core --target thumbv8m.main-none-eabihf
 cargo build -p gb-core --target wasm32-unknown-unknown
 ```
 
+Desktop app:
+
 ```sh
 cargo run --release -p gb-desktop -- path/to/rom.gb
 ```
+
+## Browser page
+
+Needs the Rust toolchain from above, `wasm-pack` 0.15, Node (version in `apps/gb-web/www/.node-version`) and
+pnpm (version in the `packageManager` field of `package.json`).
+
+```sh
+cd apps/gb-web/www
+pnpm install
+pnpm build:wasm
+pnpm dev
+```
+
+`pnpm dev` prints the local address to open. Run `pnpm build:wasm` again after changing Rust code. `pnpm build`
+type-checks the page and writes a static site to `dist/`. The page works only on `localhost` or over HTTPS,
+because browsers offer AudioWorklet and Web Crypto only there.
+
+Click **Load ROM** or drop a ROM file on the page. If the browser blocks sound at first, click or press a key.
+
+| Game Boy | Keyboard | Gamepad (standard layout) |
+| --- | --- | --- |
+| D-pad | arrow keys | D-pad or left stick |
+| A | X | button 1 (right face button) |
+| B | Z | button 0 (bottom face button) |
+| Start | Enter | button 9 |
+| Select | Backspace | button 8 |
+
+Battery saves are kept in the browser (IndexedDB), one per ROM content. **Export save** downloads a `.sav` file
+that the desktop app can read: put it next to the ROM under the same name (`game.gb` and `game.sav`).
+**Import save** does the reverse; it replaces the stored save and restarts the game.
 
 ## Roadmap
 
@@ -50,7 +83,7 @@ cargo run --release -p gb-desktop -- path/to/rom.gb
 - [x] M5: desktop app with video, input and battery saves
 - [x] M6: APU and audio-paced timing; passes blargg `dmg_sound`
 - [x] M7: MBC2, MBC3 with RTC, MBC5
-- [ ] M8: browser build
+- [x] M8: browser build
 - [ ] M9: debugger in the desktop app
 - [ ] M10: handheld firmware on a dev board with LCD, I2S audio, SD card and ROM menu
 - [ ] M11: Game Boy Color; passes `cgb-acid2`

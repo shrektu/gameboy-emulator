@@ -1307,9 +1307,26 @@ dependencies = [
  "cpal",
  "eframe",
  "gb-core",
+ "gb-host",
  "gilrs",
  "rfd",
  "rtrb",
+]
+
+[[package]]
+name = "gb-host"
+version = "0.1.0"
+dependencies = [
+ "gb-core",
+]
+
+[[package]]
+name = "gb-web"
+version = "0.1.0"
+dependencies = [
+ "gb-core",
+ "gb-host",
+ "wasm-bindgen",
 ]
 
 [[package]]

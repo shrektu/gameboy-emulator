@@ -1,6 +1,6 @@
 ---
 tags: [home, index]
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # Game Boy emulator knowledge base
@@ -9,9 +9,9 @@ Long-term memory of the project: what the real hardware does, what this code mod
 made, what the tests say, and what is still missing. Every commit updates the [[Changelog]] and the notes it
 touches (see [[Development]]). Code carries no comments, so the explanations live here and in `docs/`.
 
-Current state (2026-12-16): M0 to M3 and M5 merged (PR #1, #2, #3 and #5); M4 (speed measurement) is
-deferred until dev boards exist; M6 (APU and audio) merged as PR #6; M7 (MBC2, MBC3 with RTC, MBC5) is
-implemented on `feature/m7-mbc` and pending merge. See [[Roadmap]].
+Current state (2026-12-17): M0 to M3 and M5 to M7 are merged (PR #1 to #3 and #5 to #7); M4 (speed measurement) is
+deferred until dev boards exist; M8 (browser build) is implemented on `feature/m8-browser` and pending merge. See
+[[Roadmap]].
 
 ## Project
 
@@ -33,6 +33,7 @@ implemented on `feature/m7-mbc` and pending merge. See [[Roadmap]].
 - [[ADR-0009 Wall-clock pacing until the APU exists]] - how the desktop app was paced in M5 (pacing superseded in M6).
 - [[ADR-0010 APU catch-up model and audio-governed wall-clock pacing]] - the APU model and the desktop audio pacing.
 - [[ADR-0011 RTC on emulated time and BGB footer saves]] - the clock counts emulated time; desktop saves use the BGB/VBA-M footer.
+- [[ADR-0012 Browser pacing audio transport and saves]] - hosts pass time in, postMessage audio, IndexedDB saves by ROM hash.
 
 ## Hardware reference (as this project models it)
 
@@ -70,6 +71,10 @@ implemented on `feature/m7-mbc` and pending merge. See [[Roadmap]].
 - [[dma module]] - `Dma` state machine for OAM DMA.
 - [[joypad module]] - `Joypad` and the public `Buttons`.
 
+## Code (crates/gb-host)
+
+- [[gb-host overview]] - code shared by the desktop and browser hosts: save format, autosave, pause clock, RGBA frame.
+
 ## Code (apps/gb-desktop)
 
 - [[gb-desktop overview]] - crate layout, threads, data flow between the UI and the emulation thread.
@@ -78,6 +83,16 @@ implemented on `feature/m7-mbc` and pending merge. See [[Roadmap]].
 - [[gb-desktop input module]] - keyboard and gamepad bindings.
 - [[gb-desktop battery module]] - `.sav` load and store.
 - [[gb-desktop audio module]] - cpal output, ring buffer, audio-queue pacing.
+
+## Code (apps/gb-web)
+
+- [[gb-web overview]] - crate and page layout, data flow, commands.
+- [[gb-web emulator module]] - the exported `Emulator` class and the pacing in Rust.
+- [[gb-web main module]] - page start-up, frame loop, loading, pause, export and import.
+- [[gb-web audio module]] - audio context and queue estimate.
+- [[gb-web audio-processor module]] - the AudioWorklet that plays the samples.
+- [[gb-web input module]] - keyboard and gamepad bindings.
+- [[gb-web storage module]] - saves in IndexedDB.
 
 ## Testing
 

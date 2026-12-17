@@ -1,12 +1,12 @@
 ---
 tags: [code, gb-core, architecture]
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # gb-core overview
 
 Part of [[Home]]. Crate: `crates/gb-core` (package `gb-core`, version 0.1.0, edition 2024, `publish = false`).
-Design source: `docs/ARCHITECTURE.md`. State: M6 ([[Roadmap]]).
+Design source: `docs/ARCHITECTURE.md`. State: M7; M8 did not change the core ([[Roadmap]]).
 
 ## Properties
 
@@ -73,8 +73,9 @@ module with only types and conversions; `ppu` imports it for `Pixel` and the sha
 - `gb-core` depends on no crate of this repository; every new external dependency needs a reason in the PR.
 - `cpu` imports nothing but its own `Bus` trait (plus `bitflags`). Peripherals do not import each other.
 - Public: `GameBoy` and the cartridge header types `CartridgeHeader` and `CartridgeError`; everything else is `pub(crate)`.
-- Hosts depend on `gb-core` and never on each other. The first host, `apps/gb-desktop` ([[gb-desktop overview]]),
-  depends on `gb-core` only.
+- Hosts depend on `gb-core` and never on each other. `apps/gb-desktop` ([[gb-desktop overview]]) and
+  `apps/gb-web` ([[gb-web overview]]) also depend on `crates/gb-host` ([[gb-host overview]]), which depends on `gb-core`
+  only.
 
 ## Public API after M6 (`lib.rs`)
 
