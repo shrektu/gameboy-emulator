@@ -1,6 +1,6 @@
 ---
 tags: [project, changelog]
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # Changelog
@@ -8,10 +8,42 @@ updated: 2026-12-16
 Part of [[Home]]. One entry per commit, newest first: what changed and why, linked to the notes it touched.
 Rule: every commit adds an entry here (see [[Development]]).
 
-## Unreleased — M7
+## Unreleased — M8
 
-Milestone M7 ([[Roadmap]]): the MBC2, MBC3 (with RTC) and MBC5 mappers. Implemented on 2026-12-16 on
-`feature/m7-mbc`, uncommitted when this entry was written.
+Milestone M8 ([[Roadmap]]): the browser build. Implemented on 2026-12-17 on `feature/m8-browser`, uncommitted when this
+entry was written.
+
+- New crate `crates/gb-host` ([[gb-host overview]]): the `.sav` encoding and decoding, the autosave timing, the pause
+  clock and the RGBA frame sink moved out of `gb-desktop`, so that both hosts use the same code. It reads no clock; the
+  caller passes the time in. The desktop app uses it with unchanged behaviour ([[gb-desktop emulator module]],
+  [[gb-desktop battery module]]); `LoadedRtc` became `gb_host::save::SavedRtc`.
+- New crate `apps/gb-web` ([[gb-web emulator module]]): the wasm-bindgen class `Emulator` and the pacing in
+  `src/pacing.rs`. With audio it fills the audio queue to a target of 3 to 8 frames that follows the longest recent
+  interval between calls; without audio it follows the wall clock.
+- New page `apps/gb-web/www` (TypeScript, Vite, pnpm; [[gb-web overview]]): ROM loading by dialog or drag-and-drop, canvas
+  picture, AudioWorklet sound, keyboard and gamepad, pause, saves in IndexedDB under the ROM's SHA-256, `.sav` export
+  and import in the desktop's format.
+- Decision: [[ADR-0012 Browser pacing audio transport and saves]]. Samples go to the worklet by `postMessage`, because
+  `SharedArrayBuffer` needs response headers that static hosting cannot set. Pauses are measured in Unix time, because
+  `performance.now()` can stop while the computer sleeps.
+- CI: new job `web` that builds the WebAssembly package and the page and checks formatting ([[Development]]).
+- Tests ([[Test suites]], [[Test results]]): three native `gb-web` tests, the `gb-host` module test and a save round trip;
+  the 44-byte footer test moved to `gb-host`. The page was checked with a local headless Chromium script,
+  including a simulated gamepad and a dropped ROM file. No human has played it in a browser yet; a real gamepad and the
+  left stick have not been tried.
+- Review: the Codex loop ended with PASS after the simplification pass.
+- Vault updated for M8: new notes [[gb-host overview]], [[gb-web overview]], [[gb-web emulator module]],
+  [[gb-web main module]], [[gb-web audio module]], [[gb-web audio-processor module]], [[gb-web input module]],
+  [[gb-web storage module]], [[ADR-0012 Browser pacing audio transport and saves]]; changed [[gb-desktop overview]],
+  [[gb-desktop app module]], [[gb-desktop emulator module]], [[gb-desktop audio module]],
+  [[gb-desktop battery module]], [[gb-core overview]], [[RTC]], [[ADR-0004 Browser host without egui]],
+  [[ADR-0011 RTC on emulated time and BGB footer saves]], [[Test suites]], [[Test results]], [[Development]],
+  [[Toolchain and crates]], [[Glossary]], [[Roadmap]], [[Home]].
+
+## 2026-12-16 — M7 (PR #7, merge 48bc9c9)
+
+Milestone M7 ([[Roadmap]]): the MBC2, MBC3 (with RTC) and MBC5 mappers. Implemented on 2026-12-16; merged into `master`
+as PR #7 (merge commit `48bc9c9`).
 
 - New mappers ([[cartridge module]]): [[MBC2]] (types 0x05, 0x06; built-in 512 half-byte RAM, address bit 8 selects
   the register), [[MBC3]] (types 0x0F to 0x13; MBC30 is detected when the ROM is larger than 2 MiB or the RAM larger than

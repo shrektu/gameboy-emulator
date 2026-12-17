@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Game Boy</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <main class="app">
+      <div class="toolbar">
+        <button id="load-btn" type="button">Load ROM</button>
+        <input id="rom-input" type="file" accept=".gb,.gbc,.bin" hidden />
+        <button id="pause-btn" type="button" disabled>Pause</button>
+        <button id="export-btn" type="button" disabled>Export save</button>
+        <button id="import-btn" type="button" disabled>Import save</button>
+        <input id="save-input" type="file" accept=".sav" hidden />
+      </div>
+      <canvas id="screen" width="160" height="144"></canvas>
+      <p id="status" class="status">Drop a .gb ROM or click Load ROM.</p>
+    </main>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

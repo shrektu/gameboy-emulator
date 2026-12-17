@@ -1,6 +1,6 @@
 ---
 tags: [testing, results]
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # Test results
@@ -72,9 +72,33 @@ Review: 13 Codex rounds.
 
 ## M7 (mappers and RTC)
 
-As reported for `feature/m7-mbc` (2026-12-16, uncommitted; the tests were not re-run while updating this
+As reported for `feature/m7-mbc` (2026-12-16, merged as PR #7; the tests were not re-run while updating this
 vault): the mapper suites, `rtc3test`, `mbc3-tester` and the desktop RTC tests listed above pass. The desktop
 RTC footer is tested only by unit tests; no manual check with another emulator's save is recorded.
+
+## M8 (browser build)
+
+On `feature/m8-browser` (2026-12-17, uncommitted): `cargo test --workspace` ran in full after the simplification pass
+with 0 failures, as reported by the coordinator. That includes the `gb-desktop` tests, the three `gb-host` tests and the
+three native `gb-web` tests. The development machine has no ALSA headers, so the build there uses the pkg-config shim from
+[[Development]]. Review: the Codex loop ended with PASS.
+
+The page was checked with a local headless Chromium script (reported results; the script is not in the repository):
+
+| Check | Result |
+| --- | --- |
+| Picture, with and without permission to play sound | Pass |
+| Save written to IndexedDB, exported, and loaded again after a page reload | Pass |
+| Keyboard focus: game keys against toolbar buttons | Pass |
+| Simulated standard gamepad (`navigator.getGamepads` replaced by a stub) | Pass: all eight mapped buttons, press and release |
+| ROM file dropped on the page (synthetic drop event) | Pass: the ROM loads |
+| Sound pacing | about 1.00x speed and no underruns in the last three runs of 8 s each, on a loaded machine |
+
+Not checked:
+
+- No human has played a game in the browser yet, so nobody has judged the sound or the controls.
+- A real gamepad and the left stick were not tried.
+- Browsers other than Chromium were not reported as checked.
 
 ## Speed measurement
 
@@ -108,3 +132,4 @@ works as a whole, see [[Development]]).
 - 2026-12-15: M5 added two `gb-desktop` unit tests; manual check of the app passed (dmg-acid2 picture correct).
 - 2026-12-16: M6 added blargg `dmg_sound` 01-12 and `tests/audio.rs`; all pass.
 - 2026-12-16: M7 added the mooneye mbc1, mbc2 and mbc5 suites, `mbc3-tester`, `rtc3test` and the RTC API test; all pass.
+- 2026-12-17: M8 added three `gb-web` tests and the `gb-host` tests; all pass. The page was checked with a headless browser script only.

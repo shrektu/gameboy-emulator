@@ -3,7 +3,9 @@ use std::path::{Path, PathBuf};
 use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions, Vec2};
 use gb_core::video::{SCREEN_HEIGHT, SCREEN_WIDTH};
 
-use crate::emulator::{EmulatorHandle, FRAME_BYTE_LEN};
+use gb_host::frame::FRAME_BYTE_LEN;
+
+use crate::emulator::EmulatorHandle;
 use crate::input::InputState;
 
 pub const DEFAULT_SCALE: usize = 4;

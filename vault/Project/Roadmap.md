@@ -1,11 +1,11 @@
 ---
 tags: [project, roadmap, milestones]
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # Roadmap
 
-Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2026-12-16 (M0 to M3, M5 and M6 merged, M4 deferred, M7 implemented on `feature/m7-mbc`).
+Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2026-12-17 (M0 to M3 and M5 to M7 merged, M4 deferred, M8 implemented on `feature/m8-browser`).
 
 ## Milestones
 
@@ -18,8 +18,8 @@ Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2
 | M4 | Speed measurement of the headless core on RP2350 and RP2040 dev boards | Picks the handheld MCU | Deferred: there are no dev boards yet |
 | M5 | Desktop app with video, input and battery saves | (no explicit test criterion in README) | Done: merged into `master` as PR #5 (merge `940bb43`); manual check passed (Sebastian ran the app on dmg-acid2 and the window showed the correct picture); the README ticks M5 |
 | M6 | APU and audio-paced timing | Passes blargg `dmg_sound` | Done: merged into `master` as PR #6 (merge `8785114`, 2026-12-16); blargg `dmg_sound` 01-12 pass; the desktop app plays audio with the audio-governed pacing ([[ADR-0010 APU catch-up model and audio-governed wall-clock pacing]]); the desktop audio itself has no automatic test |
-| M7 | MBC2, MBC3 with RTC, MBC5 | mooneye `oam_dma/sources-GS` (needs MBC5, moved here from M2; covered and passing since M7); otherwise no explicit test criterion in README | Done pending merge: implemented on `feature/m7-mbc` (2026-12-16); mooneye mbc1, mbc2 and mbc5 suites, `mbc3-tester` and `rtc3test` pass; `oam_dma/sources-GS` is covered and passes; the desktop app saves the RTC in the BGB/VBA-M footer ([[ADR-0011 RTC on emulated time and BGB footer saves]]) |
-| M8 | Browser build | (no explicit test criterion in README) | Not started |
+| M7 | MBC2, MBC3 with RTC, MBC5 | mooneye `oam_dma/sources-GS` (needs MBC5, moved here from M2; covered and passing since M7); otherwise no explicit test criterion in README | Done: merged into `master` as PR #7 (merge `48bc9c9`, 2026-12-16); mooneye mbc1, mbc2 and mbc5 suites, `mbc3-tester` and `rtc3test` pass; `oam_dma/sources-GS` is covered and passes; the desktop app saves the RTC in the BGB/VBA-M footer ([[ADR-0011 RTC on emulated time and BGB footer saves]]) |
+| M8 | Browser build | (no explicit test criterion in README) | Done pending merge: implemented on `feature/m8-browser` (2026-12-17); the page runs ROMs with sound, keyboard, gamepad and battery saves ([[gb-web overview]]); checked with native tests and a headless browser script, not yet played by a person; GitHub Pages deploy deferred until the repository is public |
 | M9 | Debugger in the desktop app | (no explicit test criterion in README) | Not started |
 | M10 | Handheld firmware on a dev board with LCD, I2S audio, SD card and ROM menu | (no explicit test criterion in README) | Not started |
 | M11 | Game Boy Color | Passes `cgb-acid2` | Not started |
@@ -134,6 +134,22 @@ onto it ([[cartridge module]]); the RTC saved by the desktop app in the BGB/VBA-
 Results ([[Test results]]): mooneye `emulator-only` mbc1 (12), mbc2 (7) and mbc5 (8) ROMs, `oam_dma/sources-GS`, `mbc3-tester` and the three
 `rtc3test` screens pass. Notes: `oam_dma/sources-GS` (named for M7 earlier) is in the `oam_dma` test and passes; rumble is
 not modelled; there is no cross-emulator check of the desktop `.sav` footer.
+
+## M8 in detail
+
+Implemented on `feature/m8-browser` ([[Changelog]]): the WebAssembly crate and its page ([[gb-web overview]]), and
+`crates/gb-host` with the code both hosts need ([[gb-host overview]]), which the desktop app now uses too. Decisions:
+[[ADR-0012 Browser pacing audio transport and saves]]. A `web` CI job builds both parts ([[Development]]).
+
+Results ([[Test results]]): the full `cargo test --workspace` passes, including three native `gb-web` tests and three in
+`gb-host`; a headless Chromium run covered the picture, sound pacing, saves, key focus, a simulated gamepad and a dropped
+ROM file. Review: the Codex loop ended with PASS after the simplification pass.
+
+Left open:
+
+- a person playing a game in a browser; a real gamepad and the left stick have not been tried;
+- touch controls;
+- the GitHub Pages deploy, which waits until the repository is public.
 
 ## Dependency graph
 

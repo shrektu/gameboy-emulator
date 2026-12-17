@@ -1,12 +1,12 @@
 ---
 tags: [research, toolchain, crates]
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # Toolchain and crates
 
-Part of [[Home]]. Versions below were checked on 2026-12-14 in the planning session. They are the planned
-stack for hosts that do not exist yet; only `bitflags`, `serde` and `serde_json` are in `Cargo.lock` today.
+Part of [[Home]]. Versions below were checked on 2026-12-14 in the planning session. The desktop and
+browser entries are in use since M5, M6 and M8; the firmware entries are still planned.
 
 ## Pinned today (repo)
 
@@ -18,7 +18,11 @@ stack for hosts that do not exist yet; only `bitflags`, `serde` and `serde_json`
 | `rust-version` | 1.100 | `Cargo.toml` |
 | bitflags | 2.13 (locked 2.13.2) | `crates/gb-core/Cargo.toml` |
 | serde, serde_json (dev) | 1.0.230, 1.0.157 | `crates/gb-core/Cargo.toml` |
-| CI actions | `actions/checkout@v5`, `Swatinem/rust-cache@v2`, `actions/cache@v6` | `.github/workflows/ci.yml` |
+| CI actions, job `check` | `actions/checkout@v5`, `Swatinem/rust-cache@v2`, `actions/cache@v6` | `.github/workflows/ci.yml` |
+| CI actions, job `web` | `actions/checkout@v7`, `Swatinem/rust-cache@v2`, `taiki-e/install-action@v2`, `pnpm/action-setup@v6`, `actions/setup-node@v7` | `.github/workflows/ci.yml` |
+| Node, pnpm | 24, 12.14.0 | `apps/gb-web/www/.node-version`, `package.json` |
+| Vite, TypeScript, Prettier (dev) | locked 8.4.4, 7.0.2, 3.10.3 | `apps/gb-web/www/pnpm-lock.yaml` |
+| idb-keyval | locked 6.3.0; the page's only runtime dependency | `apps/gb-web/www/pnpm-lock.yaml` |
 
 ## Planned crates (checked 2026-12-14)
 
@@ -29,8 +33,8 @@ stack for hosts that do not exist yet; only `bitflags`, `serde` and `serde_json`
 | rtrb | 0.4 (in use) | lock-free ring buffer between the emulation thread and the audio callback |
 | gilrs | 0.11.2 (0.11 in use; needs libudev headers on Linux) | gamepads |
 | rfd | 0.18 | file dialogs (used by `gb-desktop`) |
-| wasm-bindgen | 0.2.130 | browser library |
-| wasm-pack | 0.15.1 | builds the wasm package |
+| wasm-bindgen | 0.2.130 (in use in `gb-web`) | browser library |
+| wasm-pack | 0.15.1 (in use, pinned in CI) | builds the wasm package |
 | embassy-rp | 0.10 | RP2350 and RP2040 HAL |
 | embassy-stm32 | 0.6 | STM32 HAL |
 | embassy-executor | 0.10 | async executor |
