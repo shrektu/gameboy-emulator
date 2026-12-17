@@ -29,7 +29,6 @@ fn screen_size(scale: usize) -> Vec2 {
 
 pub struct GbApp {
     emulator: Option<EmulatorHandle>,
-    paused: bool,
     scale: usize,
     error_message: Option<String>,
     save_warning: Option<String>,
@@ -43,7 +42,6 @@ impl GbApp {
     pub fn new(initial_rom: Option<PathBuf>) -> Self {
         Self {
             emulator: None,
-            paused: false,
             scale: DEFAULT_SCALE,
             error_message: None,
             save_warning: None,
@@ -60,7 +58,6 @@ impl GbApp {
             Ok(handle) => {
                 self.save_warning = handle.save_warning();
                 self.emulator = Some(handle);
-                self.paused = false;
                 self.error_message = None;
                 self.input.reset();
             }
@@ -74,7 +71,6 @@ impl GbApp {
         if let Some(mut emu) = self.emulator.take() {
             self.save_warning = emu.stop();
         }
-        self.paused = false;
     }
 
     fn handle_dropped_files(&mut self, ctx: &egui::Context) {
@@ -128,12 +124,15 @@ impl GbApp {
                 });
 
                 ui.menu_button("Emulation", |ui| {
+                    let paused = self
+                        .emulator
+                        .as_ref()
+                        .is_some_and(EmulatorHandle::is_paused);
                     let has_rom = self.emulator.is_some();
-                    let label = if self.paused { "Resume" } else { "Pause" };
+                    let label = if paused { "Resume" } else { "Pause" };
                     if ui.add_enabled(has_rom, egui::Button::new(label)).clicked() {
-                        self.paused = !self.paused;
                         if let Some(emu) = self.emulator.as_ref() {
-                            emu.set_paused(self.paused);
+                            emu.set_paused(!paused);
                         }
                         ui.close();
                     }

@@ -132,7 +132,7 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
     fn read_dma_source(&self, address: u16) -> u8 {
         match address {
             0x0000..=ROM_END | RAM_START..=RAM_END => self.cartridge.read(address),
-            VRAM_START..=VRAM_END => self.ppu.read_vram_dma(address - VRAM_START),
+            VRAM_START..=VRAM_END => self.ppu.read_vram_unblocked(address - VRAM_START),
             WRAM_START..=WRAM_END => self.wram[usize::from(address - WRAM_START)],
             ECHO_START..=u16::MAX => self.wram[usize::from(address - ECHO_START)],
         }
@@ -163,23 +163,20 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
             self.interrupts.request(Interrupt::STAT);
         }
     }
-}
 
-impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> Bus for SystemBus<R, S> {
-    fn read(&mut self, address: u16) -> u8 {
-        self.tick_m_cycle();
+    pub(crate) fn peek(&self, address: u16) -> u8 {
+        match address {
+            VRAM_START..=VRAM_END => self.ppu.read_vram_unblocked(address - VRAM_START),
+            OAM_START..=OAM_END => self.ppu.read_oam_unblocked(address - OAM_START),
+            _ => self.read_mapped(address),
+        }
+    }
+
+    fn read_mapped(&self, address: u16) -> u8 {
         match address {
             0x0000..=ROM_END | RAM_START..=RAM_END => self.cartridge.read(address),
-            VRAM_START..=VRAM_END => self.ppu.read_vram(address - VRAM_START),
             WRAM_START..=WRAM_END => self.wram[usize::from(address - WRAM_START)],
             ECHO_START..=ECHO_END => self.wram[usize::from(address - ECHO_START)],
-            OAM_START..=OAM_END => {
-                if self.dma.is_active() {
-                    OPEN_BUS
-                } else {
-                    self.ppu.read_oam(address - OAM_START)
-                }
-            }
             UNUSABLE_START..=UNUSABLE_END => UNUSABLE_OAM_VALUE,
             JOYPAD_P1 => self.joypad.read_p1(),
             SERIAL_SB => self.serial.read_sb(),
@@ -189,12 +186,30 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> Bus for SystemBus<R, S
             TIMER_TMA => self.timer.read_tma(),
             TIMER_TAC => self.timer.read_tac(),
             REG_IF => self.interrupts.read_if(),
-            APU_START..=APU_END => self.apu.read(address, self.t_cycles),
+            APU_START..=APU_END => self.apu.peek(address),
             DMA_REG => self.dma.read(),
             PPU_START..=PPU_END => self.ppu.read_register(address),
             HRAM_START..=HRAM_END => self.hram[usize::from(address - HRAM_START)],
             REG_IE => self.interrupts.read_ie(),
             _ => OPEN_BUS,
+        }
+    }
+}
+
+impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> Bus for SystemBus<R, S> {
+    fn read(&mut self, address: u16) -> u8 {
+        self.tick_m_cycle();
+        match address {
+            VRAM_START..=VRAM_END => self.ppu.read_vram(address - VRAM_START),
+            OAM_START..=OAM_END => {
+                if self.dma.is_active() {
+                    OPEN_BUS
+                } else {
+                    self.ppu.read_oam(address - OAM_START)
+                }
+            }
+            APU_START..=APU_END => self.apu.read(address, self.t_cycles),
+            _ => self.read_mapped(address),
         }
     }
 

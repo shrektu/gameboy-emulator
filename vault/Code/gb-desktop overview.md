@@ -23,7 +23,8 @@ covers the browser; the desktop stack is in `docs/ARCHITECTURE.md`.
 | --- | --- | --- |
 | `src/main.rs` | 28 | entry point: first command-line argument is an optional ROM path; opens a window sized for 4x scale |
 | `src/app.rs` | 204 | [[gb-desktop app module]]: window, menus, texture, drag-and-drop |
-| `src/emulator.rs` | 570 | [[gb-desktop emulator module]]: the emulation thread and its handle |
+| `src/emulator.rs` | 282 | [[gb-desktop emulator module]]: `EmulatorHandle` and the start-up code |
+| `src/session.rs` | 365 | [[gb-desktop session module]]: the emulation thread, commands, pacing, battery and audio state |
 | `src/audio.rs` | 271 | [[gb-desktop audio module]]: cpal output and ring buffer |
 | `src/input.rs` | 99 | [[gb-desktop input module]]: keyboard and gamepad to `Buttons` |
 | `src/battery.rs` | 211 | [[gb-desktop battery module]]: `.sav` files |
@@ -37,7 +38,7 @@ Run: `cargo run --release -p gb-desktop -- path/to/rom.gb` (README).
 graph LR
     ui[UI thread: eframe App, GbApp]
     input[InputState: keyboard and gilrs]
-    emu[Emulation thread: run_loop]
+    emu[Emulation thread: Session::run]
     core[gb-core GameBoy]
     disk[(.sav file)]
     input -->|Buttons| ui

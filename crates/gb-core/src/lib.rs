@@ -5,6 +5,7 @@ pub mod audio;
 mod bus;
 mod cartridge;
 mod cpu;
+mod debug;
 mod dma;
 mod interrupts;
 mod joypad;
@@ -15,5 +16,6 @@ mod timer;
 pub mod video;
 
 pub use cartridge::{CartridgeError, CartridgeHeader, RTC_REGISTER_COUNT, RtcState};
+pub use debug::{CpuMode, CpuSnapshot, RunOutcome};
 pub use joypad::Buttons;
 pub use machine::GameBoy;

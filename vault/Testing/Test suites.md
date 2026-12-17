@@ -161,6 +161,21 @@ do not wait for real time.
 The page has no automated tests. CI only type-checks and builds it ([[Development]]). The headless browser script used for
 the checks in [[Test results]] is local and not in the repository.
 
+## Debug API tests (M9)
+
+`crates/gb-core/tests/debug_api.rs`, three tests of the debug API through the public `GameBoy` entry points
+([[machine module]]):
+
+- `stopping_does_not_change_emulation`: two machines run dmg-acid2 from power-on for 120 frames, one with `run_frame`,
+  the other with `run_until` stopping every 1,000 instructions. Pixels, audio samples and `cpu_state` must be equal,
+  and the picture must equal the reference. It fails without the `frame_cycles` fix: the audio sample counts differ
+  (96,835 against 102,461).
+- `peek_has_no_side_effects_and_sees_through_blocking`: peeking at the whole address space after every frame changes
+  nothing (pixels, audio, `cpu_state`). On a tiny generated ROM that stores bytes in WRAM, VRAM and HRAM, `peek` reads
+  them back; then `run_until` stops at every instruction until `peek(0xFF41)` shows mode 3 (the search is bounded) and
+  `peek` of VRAM must still return the stored byte. It fails if `peek` uses the blocked VRAM read.
+- `run_until_stops_at_expected_pc`: on the tiny ROM the callback stops at PC 0x010A and `cpu_state().pc` agrees.
+
 ## Joypad tests
 
 `tests/joypad.rs` builds tiny 32 KiB ROMs in memory (valid header checksum, a JOYPAD handler at 0x0060, a

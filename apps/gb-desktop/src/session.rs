@@ -1,0 +1,365 @@
+use std::ops::ControlFlow;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use eframe::egui;
+use gb_core::audio::{AudioSink, NullAudio};
+use gb_core::{Buttons, GameBoy, RtcState};
+use gb_host::autosave::AutoSave;
+use gb_host::clock::PauseState;
+use gb_host::frame::RgbaVideoSink;
+use rtrb::Producer;
+
+use crate::audio::AudioFlags;
+use crate::battery;
+
+const T_CYCLES_PER_FRAME: u64 = 70_224;
+const CPU_CLOCK_HZ: u64 = 4_194_304;
+const NANOS_PER_SEC: u64 = 1_000_000_000;
+const FRAME_DURATION: Duration = cycles_to_duration(T_CYCLES_PER_FRAME);
+const PACING_TARGET_FRAMES: u64 = 3;
+const SINGLE_FRAME: u64 = 1;
+const MAX_FRAMES_BEHIND: u32 = 4;
+const AUDIO_WAIT_SLEEP: Duration = Duration::from_millis(1);
+const AUDIO_STALL_TIMEOUT: Duration = Duration::from_secs(1);
+const AUDIO_CATCHUP_DIVISOR: usize = 2;
+
+pub(crate) type Machine = GameBoy<Vec<u8>, Vec<u8>>;
+
+pub(crate) enum Command {
+    SetButtons(Buttons),
+    SetPaused(bool),
+    Stop,
+}
+
+pub(crate) struct BatteryState {
+    path: PathBuf,
+    autosave: AutoSave,
+    warning: Arc<Mutex<Option<String>>>,
+}
+
+impl BatteryState {
+    pub(crate) fn new(
+        path: PathBuf,
+        saved_ram: &[u8],
+        warning: Arc<Mutex<Option<String>>>,
+    ) -> Self {
+        Self {
+            path,
+            autosave: AutoSave::new(saved_ram, Duration::ZERO),
+            warning,
+        }
+    }
+
+    fn maybe_save(&mut self, gb: &Machine, origin: Instant) {
+        let ram = gb.cartridge_ram();
+        let rtc = gb.rtc();
+        if self.autosave.due(origin.elapsed(), ram, rtc) {
+            self.write_save(origin, ram, rtc);
+        }
+    }
+
+    fn save_if_dirty(&mut self, gb: &Machine, origin: Instant) {
+        let ram = gb.cartridge_ram();
+        let rtc = gb.rtc();
+        if self.autosave.dirty(ram, rtc, true) {
+            self.write_save(origin, ram, rtc);
+        }
+    }
+
+    fn write_save(&mut self, origin: Instant, ram: &[u8], rtc: Option<RtcState>) {
+        if let Err(err) =
+            battery::store_with_rtc(&self.path, ram, rtc, battery::unix_timestamp_now())
+        {
+            let msg = format!(
+                "failed to write battery save {}: {err}",
+                self.path.display()
+            );
+            eprintln!("{msg}");
+            *lock(&self.warning) = Some(msg);
+            return;
+        }
+        *lock(&self.warning) = None;
+        self.autosave.saved(origin.elapsed(), ram, rtc.is_some());
+    }
+}
+
+struct RingAudioSink {
+    producer: Producer<[i16; 2]>,
+}
+
+impl AudioSink for RingAudioSink {
+    fn samples(&mut self, frames: &[[i16; 2]]) {
+        for &frame in frames {
+            let _ = self.producer.push(frame);
+        }
+    }
+}
+
+pub(crate) struct AudioState {
+    sink: RingAudioSink,
+    flags: AudioFlags,
+    base_target_frames: usize,
+    one_gb_frame_samples: usize,
+}
+
+impl AudioState {
+    pub(crate) fn new(producer: Producer<[i16; 2]>, flags: AudioFlags, sample_rate: u32) -> Self {
+        Self {
+            sink: RingAudioSink { producer },
+            flags,
+            base_target_frames: frames_to_samples(sample_rate, PACING_TARGET_FRAMES),
+            one_gb_frame_samples: frames_to_samples(sample_rate, SINGLE_FRAME),
+        }
+    }
+
+    fn fail(&self) {
+        self.flags.fail();
+    }
+
+    fn is_active(&self) -> bool {
+        !self.flags.is_failed()
+    }
+
+    fn set_muted(&self, muted: bool) {
+        self.flags.set_muted(muted);
+    }
+
+    fn capacity(&self) -> usize {
+        self.sink.producer.buffer().capacity()
+    }
+
+    fn queued_frames(&self) -> usize {
+        self.capacity() - self.sink.producer.slots()
+    }
+
+    fn target_frames(&self) -> usize {
+        let target = self
+            .base_target_frames
+            .max(self.flags.callback_frames() + self.one_gb_frame_samples);
+        target.min(self.capacity().saturating_sub(self.one_gb_frame_samples))
+    }
+}
+
+pub(crate) struct UiLink {
+    frame: Arc<Mutex<Vec<u8>>>,
+    paused_flag: Arc<AtomicBool>,
+    ctx: Option<egui::Context>,
+}
+
+impl UiLink {
+    pub(crate) fn new(
+        frame: Arc<Mutex<Vec<u8>>>,
+        paused_flag: Arc<AtomicBool>,
+        ctx: Option<egui::Context>,
+    ) -> Self {
+        Self {
+            frame,
+            paused_flag,
+            ctx,
+        }
+    }
+}
+
+pub(crate) struct Session {
+    gb: Machine,
+    rx: Receiver<Command>,
+    ui: UiLink,
+    battery: Option<BatteryState>,
+    audio: Option<AudioState>,
+    pause: PauseState,
+    origin: Instant,
+    deadline: Instant,
+    sink: RgbaVideoSink,
+}
+
+impl Session {
+    pub(crate) fn new(
+        gb: Machine,
+        rx: Receiver<Command>,
+        ui: UiLink,
+        battery: Option<BatteryState>,
+        audio: Option<AudioState>,
+    ) -> Self {
+        let origin = Instant::now();
+        Self {
+            gb,
+            rx,
+            ui,
+            battery,
+            audio,
+            pause: PauseState::new(),
+            origin,
+            deadline: origin + FRAME_DURATION,
+            sink: RgbaVideoSink::new(),
+        }
+    }
+
+    pub(crate) fn run(mut self) {
+        loop {
+            if self.drain_commands().is_break() {
+                return;
+            }
+
+            if self.pause.is_paused() {
+                let cmd = self.rx.recv().unwrap_or(Command::Stop);
+                if self.apply_command(cmd).is_break() {
+                    return;
+                }
+                continue;
+            }
+
+            let cycles = match self.audio.as_mut().filter(|a| a.is_active()) {
+                Some(a) => self.sink.render_frame(&mut self.gb, &mut a.sink),
+                None => self.sink.render_frame(&mut self.gb, &mut NullAudio),
+            };
+            lock(&self.ui.frame).copy_from_slice(self.sink.pixels());
+            self.request_repaint();
+            if let Some(bat) = self.battery.as_mut() {
+                bat.maybe_save(&self.gb, self.origin);
+            }
+
+            let frame_time = cycles_to_duration(u64::from(cycles));
+            if self.pace_frame(frame_time).is_break() {
+                return;
+            }
+        }
+    }
+
+    fn active_audio(&self) -> Option<&AudioState> {
+        self.audio.as_ref().filter(|a| a.is_active())
+    }
+
+    fn pace_frame(&mut self, frame_time: Duration) -> ControlFlow<()> {
+        let audio_running_low = self
+            .active_audio()
+            .is_some_and(|a| a.queued_frames() < a.target_frames() / AUDIO_CATCHUP_DIVISOR);
+        if audio_running_low {
+            self.deadline = Instant::now() + frame_time;
+            return ControlFlow::Continue(());
+        }
+        sleep_wall_clock(&mut self.deadline, frame_time);
+        self.wait_for_audio()
+    }
+
+    fn drain_commands(&mut self) -> ControlFlow<()> {
+        while let Ok(cmd) = self.rx.try_recv() {
+            self.apply_command(cmd)?;
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn apply_command(&mut self, cmd: Command) -> ControlFlow<()> {
+        match cmd {
+            Command::SetButtons(buttons) => self.gb.set_buttons(buttons),
+            Command::SetPaused(paused) => self.set_paused(paused),
+            Command::Stop => {
+                self.shut_down();
+                return ControlFlow::Break(());
+            }
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn set_paused(&mut self, paused: bool) {
+        let now = self.origin.elapsed();
+        let was_paused = self.pause.is_paused();
+        self.pause.set_paused(paused, now, &mut self.gb);
+        self.set_muted(paused);
+        if paused != was_paused {
+            self.ui.paused_flag.store(paused, Ordering::Relaxed);
+            self.request_repaint();
+        }
+        if paused && !was_paused {
+            self.save_battery();
+        }
+        self.deadline = Instant::now() + FRAME_DURATION;
+    }
+
+    fn shut_down(&mut self) {
+        let now = self.origin.elapsed();
+        self.set_muted(true);
+        self.pause.advance_rtc(now, &mut self.gb);
+        self.save_battery();
+    }
+
+    fn set_muted(&self, muted: bool) {
+        if let Some(audio) = self.audio.as_ref() {
+            audio.set_muted(muted);
+        }
+    }
+
+    fn save_battery(&mut self) {
+        if let Some(battery) = self.battery.as_mut() {
+            battery.save_if_dirty(&self.gb, self.origin);
+        }
+    }
+
+    fn queued_above_target(&self) -> Option<usize> {
+        let audio = self.active_audio()?;
+        let queued = audio.queued_frames();
+        (queued > audio.target_frames()).then_some(queued)
+    }
+
+    fn wait_for_audio(&mut self) -> ControlFlow<()> {
+        let mut last_queued = usize::MAX;
+        let mut last_progress = Instant::now();
+        loop {
+            self.drain_commands()?;
+            if self.pause.is_paused() {
+                break;
+            }
+            let Some(queued) = self.queued_above_target() else {
+                break;
+            };
+            if queued < last_queued {
+                last_queued = queued;
+                last_progress = Instant::now();
+            } else if last_progress.elapsed() >= AUDIO_STALL_TIMEOUT {
+                eprintln!("audio output stalled; falling back to wall-clock pacing");
+                if let Some(audio) = self.audio.as_ref() {
+                    audio.fail();
+                }
+                break;
+            }
+            thread::sleep(AUDIO_WAIT_SLEEP);
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn request_repaint(&self) {
+        if let Some(ctx) = self.ui.ctx.as_ref() {
+            ctx.request_repaint();
+        }
+    }
+}
+
+fn sleep_wall_clock(deadline: &mut Instant, frame_time: Duration) {
+    let now = Instant::now();
+    if *deadline > now {
+        thread::sleep(*deadline - now);
+    }
+    if now.saturating_duration_since(*deadline) > FRAME_DURATION * MAX_FRAMES_BEHIND {
+        *deadline = now + frame_time;
+    } else {
+        *deadline += frame_time;
+    }
+}
+
+const fn cycles_to_duration(t_cycles: u64) -> Duration {
+    Duration::from_nanos(t_cycles * NANOS_PER_SEC / CPU_CLOCK_HZ)
+}
+
+fn frames_to_samples(sample_rate: u32, gb_frames: u64) -> usize {
+    ((u64::from(sample_rate) * T_CYCLES_PER_FRAME * gb_frames) / CPU_CLOCK_HZ) as usize
+}
+
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}

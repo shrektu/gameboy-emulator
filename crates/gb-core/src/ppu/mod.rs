@@ -371,8 +371,12 @@ impl Ppu {
         write_if_mapped(&mut self.oam, offset, value);
     }
 
-    pub(crate) fn read_vram_dma(&self, offset: u16) -> u8 {
+    pub(crate) fn read_vram_unblocked(&self, offset: u16) -> u8 {
         read_or_open_bus(&self.vram, offset)
+    }
+
+    pub(crate) fn read_oam_unblocked(&self, offset: u16) -> u8 {
+        read_or_open_bus(&self.oam, offset)
     }
 
     pub(crate) fn read_register(&self, address: u16) -> u8 {

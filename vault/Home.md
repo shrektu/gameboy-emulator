@@ -57,7 +57,7 @@ deferred until dev boards exist; M8 (browser build) is implemented on `feature/m
 ## Code (crates/gb-core)
 
 - [[gb-core overview]] - module graph, dependency rules, public API.
-- [[machine module]] - `GameBoy`, the entry point (`step`, `run_frame`, `skip_frame`, `set_buttons`).
+- [[machine module]] - `GameBoy`, the entry point (`step`, `run_frame`, `skip_frame`, the debug API `run_until`, `cpu_state` and `peek`, `set_buttons`).
 - [[cpu module]] - interpreter, `Bus` trait, ALU, CB prefix.
 - [[bus module]] - `SystemBus`, memory map dispatch, per-M-cycle ticking.
 - [[cartridge module]] - header parsing, `Cartridge`, the `Mbc` trait and the mappers, RTC wiring.
@@ -79,7 +79,8 @@ deferred until dev boards exist; M8 (browser build) is implemented on `feature/m
 
 - [[gb-desktop overview]] - crate layout, threads, data flow between the UI and the emulation thread.
 - [[gb-desktop app module]] - `GbApp`: window, menus, drag-and-drop, texture.
-- [[gb-desktop emulator module]] - emulation thread, `EmulatorHandle`, wall-clock pacing.
+- [[gb-desktop emulator module]] - `EmulatorHandle` and the start-up code.
+- [[gb-desktop session module]] - the emulation thread: commands, pacing, battery and audio state.
 - [[gb-desktop input module]] - keyboard and gamepad bindings.
 - [[gb-desktop battery module]] - `.sav` load and store.
 - [[gb-desktop audio module]] - cpal output, ring buffer, audio-queue pacing.

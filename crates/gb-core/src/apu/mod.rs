@@ -173,6 +173,10 @@ impl Apu {
 
     pub(crate) fn read(&mut self, address: u16, now: u64) -> u8 {
         self.advance_to(now);
+        self.peek(address)
+    }
+
+    pub(crate) fn peek(&self, address: u16) -> u8 {
         match address {
             NR10_ADDR => self.ch1.read_nrx0() | NR10_MASK,
             NR11_ADDR => self.ch1.read_nrx1() | NR11_MASK,

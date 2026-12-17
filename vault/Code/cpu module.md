@@ -1,6 +1,6 @@
 ---
 tags: [code, cpu]
-updated: 2026-12-15
+updated: 2026-12-17
 ---
 
 # cpu module
@@ -61,6 +61,12 @@ Helpers: `fetch_u8`, `fetch_u16` (little endian), `push_u16` (high byte first), 
 `write_r8` with register index 0 to 7 meaning B, C, D, E, H, L, (HL), A. Free functions `low_field(opcode)`
 (bits 0-2) and `middle_field(opcode)` (bits 3-5) with `FIELD_MASK` and `MIDDLE_FIELD_SHIFT` are shared by
 `instructions.rs` and `cb.rs`.
+
+## Snapshot (M9)
+
+`Cpu::snapshot()` returns a `CpuSnapshot` (af, bc, de, hl, sp, pc, `ime` and a `CpuMode` mapped from the private
+`CpuState`: Running, Halted, Locked) for `GameBoy::cpu_state` ([[machine module]]). A halted CPU still takes a step
+(one read cycle), which is why `run_until` calls its stop callback on those steps too.
 
 ## instructions.rs
 

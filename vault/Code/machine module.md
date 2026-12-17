@@ -1,6 +1,6 @@
 ---
 tags: [code, machine, api]
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # machine module
@@ -14,13 +14,16 @@ Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/machine.rs
 ## Types and functions
 
 ```rust
-pub struct GameBoy<R, S> { cpu: Cpu, bus: SystemBus<R, S> }
+pub struct GameBoy<R, S> { cpu: Cpu, bus: SystemBus<R, S>, frame_cycles: u32 }
 
 impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
     pub fn new(rom: R, ram: S, sample_rate: u32) -> Result<GameBoy<R, S>, CartridgeError>;
     pub fn step(&mut self) -> u32;
     pub fn run_frame<V: VideoSink, A: AudioSink>(&mut self, video: &mut V, audio: &mut A) -> u32;
     pub fn skip_frame<A: AudioSink>(&mut self, audio: &mut A) -> u32;
+    pub fn run_until<V: VideoSink, A: AudioSink, F: FnMut(CpuSnapshot) -> bool>(&mut self, video: &mut V, audio: &mut A, stop: F) -> RunOutcome;
+    pub fn cpu_state(&self) -> CpuSnapshot;
+    pub fn peek(&self, address: u16) -> u8;
     pub fn take_serial_output(&mut self) -> Option<u8>;
     pub fn cartridge_ram(&self) -> &[u8];
     pub fn set_buttons(&mut self, pressed: Buttons);
@@ -61,6 +64,25 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
   (re-exported from `lib.rs`).
 - `cartridge_ram` returns the first `ram_size` bytes of the RAM buffer, for saving a battery RAM.
 
+## Debug API (M9)
+
+Types in `src/debug.rs`, re-exported from the crate root: `CpuSnapshot { af, bc, de, hl, sp, pc, ime, mode }`,
+`CpuMode { Running, Halted, Locked }` and `RunOutcome { cycles, frame_finished, stopped }`.
+
+- `cpu_state()` returns the registers, `ime` and the mode ([[cpu module]]).
+- `peek(address)` reads the memory map with no side effects: no time passes and no register changes ([[bus module]]).
+- `run_until(video, audio, stop)` shares `run_frame_inner` with `run_frame` and `skip_frame`. After every CPU step,
+  including the idle steps of a halted CPU, it calls `stop(CpuSnapshot)`, so the callback checks `mode` itself. It
+  returns when the callback says stop (`stopped`) or the frame ends (`frame_finished`); `cycles` counts the T-cycles
+  of this call. A later call continues the same frame. When the stop and the end of the frame fall on the same step
+  both flags are set.
+- `frame_cycles` is the length of the unfinished frame. It is added to on every step and reset in `take_frame_end`, the private helper that decides whether the frame has ended (the PPU's frame flag with the LCD on, 70,224 T-cycles of `frame_cycles` with it off). With
+  the LCD off a frame ends at 70,224 T-cycles of `frame_cycles`, so stopping and resuming does not change emulation;
+  before it, a stopped LCD-off frame ran a full 70,224 cycles after each resume. For callers that never stop early
+  the behaviour is the same as before.
+- `step` stays a low-level call for tests: it does not deliver lines and is not meant to be mixed into a frame driven
+  by `run_until`.
+
 ## Generics
 
 `R` holds the ROM and `S` the cartridge RAM. Desktop and browser pass `Vec<u8>`; the handheld passes a
@@ -74,7 +96,7 @@ Nothing for audio: the sink and the sample rate exist since M6.
 ## Tests
 
 Driven through `GameBoy` by `tests/blargg.rs`, `tests/mooneye.rs`, `tests/joypad.rs` and `tests/screenshots.rs`
-(which uses `run_frame` and `skip_frame`, [[Test suites]]).
+(which uses `run_frame` and `skip_frame`) and, for the debug API, `tests/debug_api.rs` ([[Test suites]]).
 
 ## Known gaps
 

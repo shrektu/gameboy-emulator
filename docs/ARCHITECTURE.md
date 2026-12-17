@@ -31,7 +31,7 @@ different target with different profiles. It depends on `gb-core` by path.
 
 | Module | Responsibility |
 | --- | --- |
-| `machine` | `GameBoy`, the only public entry point: construction, `run_frame`, `step`, input, save RAM |
+| `machine` | `GameBoy`, the only public entry point: construction, `run_frame`, `run_until`, `cpu_state`, `peek`, `step`, input, save RAM |
 | `cpu` | SM83 interpreter, generic over a `Bus` trait (`read`, `write`, `idle`, pending interrupts); knows nothing else |
 | `bus` | memory map and I/O register dispatch; owns the peripherals; implements `cpu::Bus` |
 | `cartridge` | header parsing and mappers (ROM only, MBC1, MBC2, MBC3 with RTC, MBC5) |
@@ -56,8 +56,17 @@ different target with different profiles. It depends on `gb-core` by path.
 - A frame can be run without rendering via `skip_frame(&mut audio)`. Timing and interrupts stay exact and no pixel work
   is done. This is how a slow host skips frames. With the LCD off, `run_frame` (and `skip_frame`) returns
   after one frame's worth of T-cycles (70 224).
-- `step` runs one instruction and is what the debugger uses; samples produced by plain `step` calls stay in the core's
-  fixed 512-frame buffer and are handed over at the next frame call (dropped if it fills).
+- `step` runs one instruction. It is a low-level call for tests: it does not deliver lines and must not be mixed into a
+  frame driven by `run_until`. Samples produced by plain `step` calls stay in the core's fixed 512-frame buffer and are
+  handed over at the next frame call (dropped if it fills).
+- Debug API, used by the desktop debugger. `cpu_state() -> CpuSnapshot` returns the registers, `ime` and the CPU mode
+  (`Running`, `Halted`, `Locked`). `peek(address) -> u8` reads the memory map without side effects: no time passes,
+  VRAM and OAM are returned even while the PPU blocks them or OAM DMA is active, and APU registers show the state of
+  the last catch-up. `run_until(&mut video, &mut audio, stop) -> RunOutcome` runs like `run_frame` and calls
+  `stop(CpuSnapshot)` after every CPU step, including the idle steps of a halted CPU, so the callback checks `mode`
+  itself. It returns when the callback says stop (`stopped`) or the frame ends (`frame_finished`), with the cycles run
+  in this call. A later call continues the same frame; `frame_cycles` carries the length of an unfinished frame while
+  the LCD is off, so stopping does not change emulation.
 - Cartridge clock: `rtc() -> Option<RtcState>`, `set_rtc(RtcState)` and `advance_rtc(seconds)`; `RtcState` holds the current and latched registers and the sub-second counter (`registers` / `from_registers` convert to the five RTC registers). The clock runs on emulated time: the bus ticks the cartridge every M-cycle and the RTC counts 32 768 Hz (one step per 128 T-cycles). Wall-clock time that passes while the emulator is not running (closed, paused) is the host's job via `advance_rtc`; the core never reads a clock.
 
 ### Timing
@@ -99,11 +108,12 @@ and does no I/O and reads no clock: every function that needs the time takes it 
   input mapping and storage.
 - `gb-core` depends on no crate of this repository. Its only external dependency is `bitflags`; every
   further one needs a reason written in the pull request.
-- Inside `gb-core`: `cpu` imports nothing but its own `Bus` trait. The peripherals (`cartridge`, `ppu`,
+- Inside `gb-core`: `cpu` imports nothing but its own `Bus` trait and the snapshot types of the `debug` module. The peripherals (`cartridge`, `ppu`,
   `apu`, `timer`, `joypad`, `serial`, `dma`) do not import each other; `bus` wires them and carries interrupt
   requests between them. Only `GameBoy` (from `machine`), the input type `Buttons`, the cartridge header
-  types `CartridgeHeader` and `CartridgeError`, and the `video` module (pixel type, screen size, DMG shades,
-  conversions, `VideoSink`) are public.
+  types `CartridgeHeader` and `CartridgeError`, the clock state `RtcState` (with `RTC_REGISTER_COUNT`), the debug types
+  `CpuMode`, `CpuSnapshot` and `RunOutcome`, the `audio` module (`AudioSink`, `NullAudio`, the sample-rate limits) and
+  the `video` module (pixel type, screen size, DMG shades, conversions, `VideoSink`) are public.
 - Hosts depend on `gb-core` and never on each other. `gb-desktop` and `gb-web` also depend on `gb-host`, which
   depends on `gb-core` only.
 - `gb-console` depends on `gb-core` and on the `embedded-hal`, `embedded-hal-async` and
@@ -118,6 +128,12 @@ and does no I/O and reads no clock: every function that needs the time takes it 
 | Desktop | eframe/egui 0.38 for the window, the picture and the debugger; cpal 0.18 for audio; gilrs 0.11 for gamepads; rfd for file dialogs. Emulation runs on its own thread; frames are spaced by the wall clock and the fill level of the audio ring (cpal 0.18 + rtrb) corrects the drift: above the target it waits, below half the target it skips the sleep; without a usable audio device, or after the stream stalls for 1 s or fails, it falls back to wall-clock pacing alone. For an RTC cartridge, `.sav` stores RAM followed by the 48-byte BGB/VBA-M footer (5 current + 5 latched registers as u32 LE, then a u64 Unix timestamp; the 44-byte form with a u32 timestamp is also read). On load the clock is advanced by the time since the timestamp; the clock is saved every 60 s, and on pause and exit, and time spent paused is added on resume unless the game halted it. |
 | Browser | wasm-bindgen 0.2 built with wasm-pack 0.15, exporting the class `Emulator` and the enum `Button`. A TypeScript and Vite page draws to a 2D canvas, plays audio through an AudioWorklet, reads the Gamepad API and keeps saves in IndexedDB. No egui in the browser bundle. Details below. |
 | Handheld | Embassy (embassy-rp 0.10 or embassy-stm32 0.6), embedded-hal 1.0, defmt and probe-rs. One core emulates; the other pushes lines to the LCD by DMA and feeds an I2S DAC. embedded-sdmmc reads ROMs and saves from an SD card; a ROM is copied to flash and executed in place. embedded-graphics draws the menu. |
+
+### Desktop host
+
+The emulator thread (`apps/gb-desktop/src/session.rs`) owns the machine and the pause state. The UI talks to it
+through `EmulatorHandle` in `emulator.rs`, which sends commands over a channel and reads the shared frame buffer.
+A debugger drives the machine through `run_until` on that thread.
 
 ### Browser host
 

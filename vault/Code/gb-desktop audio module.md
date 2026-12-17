@@ -39,7 +39,7 @@ and the audio governor inside `apps/gb-desktop/src/emulator.rs` ([[gb-desktop em
   frame; `queued_frames()` is `capacity - producer.slots()` (rtrb's `slots()` returns the **free** slots, not the
   queued ones); `target_frames()` is `max(base target, largest callback seen + one GB frame)` capped at the ring
   capacity minus one GB frame.
-- `run_loop` calls `sink.render_frame(&mut gb, &mut a.sink)` (`RgbaVideoSink` from [[gb-host overview]]) while audio is
+- `Session::run` (in `session.rs`, [[gb-desktop session module]]) calls `sink.render_frame(&mut gb, &mut a.sink)` (`RgbaVideoSink` from [[gb-host overview]]) while audio is
   active and passes `NullAudio` otherwise.
 - After each frame: when the queue is below half of the target (`AUDIO_CATCHUP_DIVISOR` 2) the wall-clock deadline
   is reset and no sleep happens; otherwise `sleep_wall_clock` (the M5 deadline logic, reset when more than 4
@@ -48,7 +48,7 @@ and the audio governor inside `apps/gb-desktop/src/emulator.rs` ([[gb-desktop em
   (`AUDIO_STALL_TIMEOUT`) it prints "audio output stalled; falling back to wall-clock pacing" and calls `fail()`.
   Fatal stream errors do the same through the stream error callback; after a failure the loop passes `NullAudio`
   and paces by the wall clock only.
-- Pause and stop mute the stream (`apply_command`); resuming unmutes it.
+- Pause and stop mute the stream (`set_muted` in `session.rs`, called from `set_paused` and `shut_down`); resuming unmutes it.
 
 ## Tests
 
