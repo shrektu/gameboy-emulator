@@ -19,8 +19,8 @@ APU and an audio output and has to keep audio and video in step.
 ## Decision
 
 **APU model.** The APU keeps `last_t_cycle` and runs `advance_to(now)` over the elapsed T-cycles. It is called on
-every APU register access, before each frame-sequencer step, after each CPU step inside `run_frame` and
-`skip_frame`, and at the end of a frame. The frame sequencer (512 Hz) is driven by the timer's DIV bit-12 falling
+every APU register access, before each frame-sequencer step, at the end of every `step` (since M12, so that a saved state never has a lagging APU) and
+so inside `run_frame` and `skip_frame`. The frame sequencer (512 Hz) is driven by the timer's DIV bit-12 falling
 edge (also on DIV writes), not by an APU clock of its own. Output is produced by an averaging downsampler and a
 high-pass filter ([[apu module]]). The API is `GameBoy::new(rom, ram, sample_rate)`, `run_frame(&mut video, &mut
 audio)`, `skip_frame(&mut audio)` and `gb_core::audio::{AudioSink, NullAudio, MIN_SAMPLE_RATE,

@@ -15,7 +15,9 @@ const WHITE_HIGH_BYTE: u8 = 0x7F;
 const BLOCKED_READ: u8 = 0xFF;
 
 #[derive(Copy, Clone)]
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
 pub(super) struct ColorPalette {
+    #[cfg_attr(feature = "save-state", serde(with = "serde_big_array::BigArray"))]
     data: [u8; CRAM_BYTES],
     index: u8,
     auto_increment: bool,
@@ -43,6 +45,11 @@ impl ColorPalette {
             }
         }
         palette
+    }
+
+    #[cfg(feature = "save-state")]
+    pub(super) fn is_valid(&self) -> bool {
+        self.index <= INDEX_REGISTER_MASK
     }
 
     pub(super) fn black() -> ColorPalette {

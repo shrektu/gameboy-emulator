@@ -1,5 +1,5 @@
 use super::registers::Flags;
-use super::{Bus, Cpu, CpuState, alu, cb, low_field, middle_field};
+use super::{Bus, Cpu, CpuState, IME_DELAY_M_CYCLES, alu, cb, low_field, middle_field};
 
 const IO_PAGE_BASE: u16 = 0xFF00;
 const RST_MASK: u16 = 0x0038;
@@ -210,7 +210,7 @@ pub(crate) fn execute<B: Bus>(cpu: &mut Cpu, bus: &mut B, opcode: u8) {
         }
         0xFB => {
             if !cpu.ime && cpu.ime_delay == 0 {
-                cpu.ime_delay = 2;
+                cpu.ime_delay = IME_DELAY_M_CYCLES;
             }
         }
         0xD3 | 0xDB | 0xDD | 0xE3 | 0xE4 | 0xEB | 0xEC | 0xED | 0xF4 | 0xFC | 0xFD => {

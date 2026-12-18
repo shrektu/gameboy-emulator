@@ -8,6 +8,7 @@ const FAST_TRANSFER_CYCLES: u16 = 128;
 const DISCONNECTED_BYTE: u8 = 0xFF;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct Serial {
     sb: u8,
     sc: u8,
@@ -25,6 +26,11 @@ impl Serial {
             output: None,
             fast_clock,
         }
+    }
+
+    #[cfg(feature = "save-state")]
+    pub(crate) fn is_valid(&self, live: &Serial) -> bool {
+        self.fast_clock == live.fast_clock && self.cycles_left <= TRANSFER_CYCLES
     }
 
     pub(crate) fn tick(&mut self, t_cycles: u8) -> bool {

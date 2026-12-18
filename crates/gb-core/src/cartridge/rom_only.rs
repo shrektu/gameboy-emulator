@@ -3,6 +3,7 @@ use super::banking::{Mbc, read_banked_ram, read_byte, write_banked_ram};
 const RAM_BANK: usize = 0;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct RomOnly;
 
 impl Mbc for RomOnly {

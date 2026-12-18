@@ -10,7 +10,7 @@ made, what the tests say, and what is still missing. Every commit updates the [[
 touches (see [[Development]]). Code carries no comments, so the explanations live here and in `docs/`.
 
 Current state (2026-12-18): M0 to M3 and M5 to M7 are merged (PR #1 to #3 and #5 to #7); M4 (speed measurement) is
-deferred until dev boards exist; M8 (browser build) and M9 (debugger, PR #9 to PR #11) are merged; M11 (Game Boy Color) is complete in four pull requests: PR 1 of 4, the machine base behind the `cgb` cargo feature, is merged (PR #12, merge `4faa526`); PR 2 (colour picture, CGB DMA, hosts with the feature) is merged (PR #13, merge `5c33499`); PR 3 (CGB sound differences, PCM12 and PCM34) is merged (PR #14, merge `152a05f`); PR 4 (the Color in the debugger's Graphics tab) is merged (PR #15, merge `fd7065a`); a follow-up fix of the known gaps (speed-switch pause, Color power-up state, a flaky debugger test) is merged (PR #16, merge `aa97056`); the DMG compatibility mode (a monochrome game on the Color model, switched on by an option of both hosts) is in progress on `feature/cgb-compatibility-mode`. See
+deferred until dev boards exist; M8 (browser build) and M9 (debugger, PR #9 to PR #11) are merged; M11 (Game Boy Color) is complete in four pull requests: PR 1 of 4, the machine base behind the `cgb` cargo feature, is merged (PR #12, merge `4faa526`); PR 2 (colour picture, CGB DMA, hosts with the feature) is merged (PR #13, merge `5c33499`); PR 3 (CGB sound differences, PCM12 and PCM34) is merged (PR #14, merge `152a05f`); PR 4 (the Color in the debugger's Graphics tab) is merged (PR #15, merge `fd7065a`); a follow-up fix of the known gaps (speed-switch pause, Color power-up state, a flaky debugger test) is merged (PR #16, merge `aa97056`); the DMG compatibility mode (a monochrome game on the Color model, switched on by an option of both hosts) is merged (PR #17, merge `577abf7`); M12 (save states and link cable) is in progress: PR 1 of 3, the save-state core of `gb-core` behind the `save-state` feature, is on `feature/save-states` ([[state module]]). See
 [[Roadmap]].
 
 ## Project
@@ -35,6 +35,7 @@ deferred until dev boards exist; M8 (browser build) and M9 (debugger, PR #9 to P
 - [[ADR-0011 RTC on emulated time and BGB footer saves]] - the clock counts emulated time; desktop saves use the BGB/VBA-M footer.
 - [[ADR-0012 Browser pacing audio transport and saves]] - hosts pass time in, postMessage audio, IndexedDB saves by ROM hash.
 - [[ADR-0013 Console model as runtime data behind a cargo feature]] - `Model`, `ModelSpec` and the `cgb` feature.
+- [[ADR-0014 Save state format and loading rules]] - the `save-state` feature, the file layout, all-or-nothing load and the validation of hostile states.
 
 ## Hardware reference (as this project models it)
 
@@ -78,6 +79,7 @@ deferred until dev boards exist; M8 (browser build) and M9 (debugger, PR #9 to P
 - [[cgb module]] - `CgbRegisters`: KEY1, SVBK, RP and FF72-FF75.
 - [[hdma module]] - the CGB DMA state machine.
 - [[joypad module]] - `Joypad` and the public `Buttons`.
+- [[state module]] - `save_state` and `load_state`, the file format and the validation of loaded states (feature `save-state`).
 
 ## Code (crates/gb-host)
 

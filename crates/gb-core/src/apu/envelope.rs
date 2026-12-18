@@ -7,8 +7,11 @@ const DAC_ENABLE_MASK: u8 = 0xF8;
 const INITIAL_VOLUME_SHIFT: u8 = 4;
 const ADD_BIT: u8 = 0x08;
 const PERIOD_MASK: u8 = 0x07;
+#[cfg(feature = "save-state")]
+const MAX_TIMER: u8 = PERIOD_MASK + 1;
 const ENVELOPE_FRAME_SEQ_STEP: u8 = 7;
 
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct Envelope {
     register: u8,
     volume: u8,
@@ -28,6 +31,11 @@ impl Envelope {
             timer: 0,
             running: false,
         }
+    }
+
+    #[cfg(feature = "save-state")]
+    pub(crate) fn is_valid(&self) -> bool {
+        self.volume <= MAX_VOLUME && self.timer <= MAX_TIMER
     }
 
     pub(crate) fn read(&self) -> u8 {

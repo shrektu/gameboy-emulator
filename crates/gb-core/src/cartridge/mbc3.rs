@@ -15,6 +15,7 @@ const STANDARD_RAM_BANK_MAX: u8 = 0x03;
 const MBC30_RAM_BANK_MAX: u8 = 0x07;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct Mbc3 {
     rom_bank_mask: usize,
     rom_bank_register_mask: u8,
@@ -45,6 +46,15 @@ impl Mbc3 {
             ram_or_rtc: 0,
             rtc: has_rtc.then(Rtc::new),
         }
+    }
+
+    #[cfg(feature = "save-state")]
+    pub(super) fn is_valid(&self, live: &Mbc3) -> bool {
+        self.rom_bank_mask == live.rom_bank_mask
+            && self.rom_bank_register_mask == live.rom_bank_register_mask
+            && self.ram_bank_max == live.ram_bank_max
+            && self.rtc.is_some() == live.rtc.is_some()
+            && self.rtc.is_none_or(|rtc| rtc.is_valid())
     }
 
     fn ram_bank(&self) -> Option<usize> {

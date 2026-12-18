@@ -29,7 +29,8 @@ pub(crate) enum ColorMode {
     Color,
 }
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, PartialEq)]
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct SoundQuirks {
     pub(crate) length_follows_power: bool,
     pub(crate) wave_access_window: bool,

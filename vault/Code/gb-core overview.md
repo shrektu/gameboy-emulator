@@ -13,7 +13,9 @@ Design source: `docs/ARCHITECTURE.md`. State: M7; M8 did not change the core ([[
 - `#![cfg_attr(not(test), no_std)]` in `lib.rs`: `no_std` outside tests, `std` allowed in unit tests.
 - No allocator use, no `unsafe` (`unsafe_code = "forbid"` via workspace lints), no floating point in the code
   read for this note.
-- Only dependency: `bitflags` 2.13 without default features (resolved 2.13.2 in `Cargo.lock`). Dev-dependencies:
+- Only dependency: `bitflags` 2.13 without default features (resolved 2.13.2 in `Cargo.lock`); with the optional feature `save-state`
+  also `serde` (derive, no default features), `postcard` 1.1.3, `serde-big-array` 0.5.1 and `crc` 3.4.0 ([[state module]],
+  [[ADR-0014 Save state format and loading rules]]). Dev-dependencies:
   `serde` 1.0.230 (derive) and `serde_json` 1.0.157, used by the vector test only.
 - Workspace lints: `unsafe_code = "forbid"`, clippy `all` at warn (CI turns warnings into errors).
 
@@ -138,3 +140,9 @@ and [[Roadmap]].
 - A new mapper is one module in `cartridge` and one enum variant. A new host is one crate. A new console model
   is one `Model` variant and one `ModelSpec` constant ([[ADR-0013 Console model as runtime data behind a cargo feature]]).
 - Items are `pub(crate)` unless the host needs them.
+
+## Save states (feature `save-state`)
+
+`GameBoy::save_state` and `GameBoy::load_state` write and read the whole machine; `MAX_STATE_BYTES` and `StateError` are
+public. Every module with run-time state derives `Serialize` and `Deserialize` and has an `is_valid`; the glue is in
+`machine/state.rs`, `bus/state.rs` and the `state` module ([[state module]]). Without the feature none of it is compiled.

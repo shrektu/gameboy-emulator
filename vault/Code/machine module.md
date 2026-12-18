@@ -52,9 +52,9 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
   on VBlank entry. The internal `run_frame_inner` takes an optional sink.
 - `new(rom, ram, sample_rate)` passes the sample rate to the APU mixer, which clamps it to 8,000-192,000 Hz
   ([[audio module]]).
-- After every CPU step inside a frame call the machine calls `bus.advance_apu()` and hands the APU's buffered
-  frames to the `AudioSink` (`deliver_audio`), and does the same once at the end of the frame. Samples produced by
-  plain `step` calls therefore reach the sink at the next `run_frame` or `skip_frame` ([[apu module]]).
+- `step` ends with `bus.advance_apu()`, so the APU never lags the bus clock between calls (a saved state always meets the lag bound of `Apu::is_valid`; found by a review with a `ldh (DIV),a` loop under bare `step`). Inside a frame call the machine hands the APU's buffered
+  frames to the `AudioSink` (`deliver_audio`) after every step and once at the end of the frame. Samples produced by
+  plain `step` calls reach the sink at the next `run_frame` or `skip_frame`, as far as the 512-frame buffer holds them; further samples are dropped ([[apu module]]).
 - `skip_frame(&mut audio) -> u32` runs the same frame with no pixel work (`set_ppu_render_enabled(false)`; a private
   no-op sink is used); timing, interrupts and the window line counter stay exact. Rendering is re-enabled when
   either function returns ([[video module]], [[ppu module]]).
@@ -117,3 +117,9 @@ Driven through `GameBoy` by `tests/blargg.rs`, `tests/mooneye.rs`, `tests/joypad
 - `step` first calls `bus.begin_step()`, which starts a pending HBlank block ([[CGB DMA]]). A stall (the CGB speed switch pause, [[CGB speed switch]], and a CGB DMA block, [[hdma module]]) makes `step` run one stalled bus M-cycle instead of a CPU step, so `run_frame_inner` delivers lines, audio and the frame end during it. `run_until` calls `stop` only when no stall is pending, i.e. after the step that ends the stall (the CPU state does not change during it, so a breakpoint at the next PC would otherwise fire on every stalled cycle); a frame end inside a stall still ends the frame.
 
 Known gaps added: with the feature on, a Dmg-model machine still allocates the CGB-sized RAM. (The DMG compatibility mode was added afterwards: `Model::Cgb` on a monochrome ROM runs in it; `is_compatibility_mode()` is the read-only public call that says so, and the desktop debugger uses it; see [[bus module]].)
+
+## Save states (feature `save-state`)
+
+`machine/state.rs` adds `GameBoy::save_state(&self, out) -> Result<usize, StateError>` and
+`GameBoy::load_state(&mut self, data) -> Result<(), StateError>`. The CPU and `frame_cycles` are part of the state; the rest comes
+from `SystemBus::parts` and goes back through `SystemBus::restore_parts` and `restore_bulk`. See [[state module]].

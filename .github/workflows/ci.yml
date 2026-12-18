@@ -17,6 +17,8 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo clippy -p gb-core --all-targets -- -D warnings
       - run: cargo clippy -p gb-core --all-targets --features cgb -- -D warnings
+      - run: cargo clippy -p gb-core --all-targets --features save-state -- -D warnings
+      - run: cargo clippy -p gb-core --all-targets --features cgb,save-state -- -D warnings
       - uses: actions/cache@v6
         with:
           path: test-roms
@@ -25,12 +27,17 @@ jobs:
       - run: cargo test --workspace
       - run: cargo test -p gb-core
       - run: cargo test -p gb-core --features cgb
+      - run: cargo test -p gb-core --features save-state
+      - run: cargo test -p gb-core --features cgb,save-state
       - run: cargo build -p gb-core --target thumbv6m-none-eabi
       - run: cargo build -p gb-core --target thumbv8m.main-none-eabihf
       - run: cargo build -p gb-core --target wasm32-unknown-unknown
       - run: cargo build -p gb-core --features cgb --target thumbv6m-none-eabi
       - run: cargo build -p gb-core --features cgb --target thumbv8m.main-none-eabihf
       - run: cargo build -p gb-core --features cgb --target wasm32-unknown-unknown
+      - run: cargo build -p gb-core --features cgb,save-state --target thumbv6m-none-eabi
+      - run: cargo build -p gb-core --features cgb,save-state --target thumbv8m.main-none-eabihf
+      - run: cargo build -p gb-core --features cgb,save-state --target wasm32-unknown-unknown
 
   web:
     runs-on: ubuntu-latest

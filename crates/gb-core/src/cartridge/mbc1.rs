@@ -12,6 +12,7 @@ const BANK_HIGH_SHIFT: usize = 5;
 const MODE_MASK: u8 = 0x01;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct Mbc1 {
     rom_bank_mask: usize,
     ram_enabled: bool,
@@ -29,6 +30,13 @@ impl Mbc1 {
             bank_high: 0,
             advanced_mode: false,
         }
+    }
+
+    #[cfg(feature = "save-state")]
+    pub(super) fn is_valid(&self, live: &Mbc1) -> bool {
+        self.rom_bank_mask == live.rom_bank_mask
+            && (1..=BANK_LOW_MASK).contains(&self.bank_low)
+            && self.bank_high <= BANK_HIGH_MASK
     }
 
     fn high_bank_bits(&self) -> usize {

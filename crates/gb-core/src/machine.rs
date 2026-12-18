@@ -10,6 +10,9 @@ use crate::joypad::Buttons;
 use crate::model::{Model, PALETTE_RAM_BYTES};
 use crate::video::{Pixel, SCREEN_WIDTH, VideoSink};
 
+#[cfg(feature = "save-state")]
+mod state;
+
 const T_CYCLES_PER_FRAME: u32 = 70_224;
 
 struct NoopVideoSink;
@@ -70,6 +73,7 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
         } else {
             self.cpu.step(&mut self.bus);
         }
+        self.bus.advance_apu();
         self.bus.t_cycles().wrapping_sub(start) as u32
     }
 
@@ -152,7 +156,6 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
             let step_cycles = self.step();
             cycles = cycles.wrapping_add(step_cycles);
             self.frame_cycles = self.frame_cycles.wrapping_add(step_cycles);
-            self.bus.advance_apu();
             self.deliver_ready_line(video.as_deref_mut());
             self.deliver_audio(audio);
             let frame_finished = self.take_frame_end();
@@ -161,7 +164,6 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
                 break (frame_finished, stopped);
             }
         };
-        self.bus.advance_apu();
         self.deliver_audio(audio);
         self.bus.set_ppu_render_enabled(true);
         RunOutcome {

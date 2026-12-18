@@ -37,7 +37,8 @@ impl Ppu {
                 color,
                 priority: (attr & ATTR_PRIORITY_BIT) != 0,
             };
-            self.line_buffer[screen_x] = self.bg_palette.color(attr & ATTR_PALETTE_MASK, color);
+            self.state.line_buffer[screen_x] =
+                self.state.bg_palette.color(attr & ATTR_PALETTE_MASK, color);
             map_x = map_x.wrapping_add(1);
         }
     }
@@ -76,7 +77,7 @@ impl Ppu {
                 }
                 winners[screen_x] = Some(ObjectPixel {
                     x: obj.x,
-                    pixel: self.obj_palette.color(palette, color),
+                    pixel: self.state.obj_palette.color(palette, color),
                     behind_bg,
                 });
             }
@@ -86,13 +87,13 @@ impl Ppu {
             if let Some(winner) = winner
                 && !bg_covers_object(bg[screen_x], master_priority, winner)
             {
-                self.line_buffer[screen_x] = winner.pixel;
+                self.state.line_buffer[screen_x] = winner.pixel;
             }
         }
     }
 
     fn keeps_winner(&self, winner: ObjectPixel, x: u8) -> bool {
-        !self.object_priority_by_x || x >= winner.x
+        !self.state.object_priority_by_x || x >= winner.x
     }
 }
 

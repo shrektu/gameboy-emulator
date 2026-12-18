@@ -7,6 +7,8 @@ use super::{
 const WAVE_RAM_SIZE: usize = 16;
 const WAVE_SAMPLES: u8 = 32;
 const MAX_LENGTH: u16 = 256;
+#[cfg(feature = "save-state")]
+const MAX_FREQUENCY: u16 = 2047;
 const DAC_ENABLE_BIT: u8 = 0x80;
 const VOLUME_SHIFT: u8 = 5;
 const VOLUME_MASK: u8 = 0x03;
@@ -17,6 +19,7 @@ const HIGH_NIBBLE_SHIFT: u8 = 4;
 const LOW_NIBBLE_MASK: u8 = 0x0F;
 const CORRUPTION_BLOCK_SIZE: usize = 4;
 
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct WaveChannel {
     pub(crate) enabled: bool,
     length: LengthCounter,
@@ -73,6 +76,16 @@ impl WaveChannel {
             nr34: Self::DMG_NR34,
             ..Self::new()
         }
+    }
+
+    #[cfg(feature = "save-state")]
+    pub(crate) fn is_valid(&self, live: &WaveChannel) -> bool {
+        self.access_window == live.access_window
+            && self.sample_pos < WAVE_SAMPLES
+            && self.frequency <= MAX_FREQUENCY
+            && self.sample_buffer <= LOW_NIBBLE_MASK
+            && self.just_read_timer <= ACCESS_WINDOW_T_CYCLES
+            && self.length.is_valid(MAX_LENGTH)
     }
 
     pub(crate) fn power_off(&mut self, clear_length: bool) {

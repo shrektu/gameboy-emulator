@@ -16,6 +16,7 @@ const LFSR_SHORT_BIT: u16 = 1 << LFSR_SHORT_SHIFT;
 
 const DIVISORS: [u32; 8] = [8, 16, 32, 48, 64, 80, 96, 112];
 
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct NoiseChannel {
     pub(crate) enabled: bool,
     length: LengthCounter,
@@ -51,6 +52,11 @@ impl NoiseChannel {
             nr44: Self::DMG_NR44,
             ..Self::new()
         }
+    }
+
+    #[cfg(feature = "save-state")]
+    pub(crate) fn is_valid(&self) -> bool {
+        self.length.is_valid(MAX_LENGTH) && self.envelope.is_valid()
     }
 
     pub(crate) fn power_off(&mut self, clear_length: bool) {

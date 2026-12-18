@@ -57,6 +57,11 @@ const HRAM_START: u16 = 0xFF80;
 const HRAM_END: u16 = 0xFFFE;
 const REG_IE: u16 = 0xFFFF;
 
+#[cfg(feature = "save-state")]
+mod state;
+#[cfg(feature = "save-state")]
+pub(crate) use state::FIXED_BULK_BYTES;
+
 pub(crate) struct SystemBus<R, S> {
     cartridge: Cartridge<R, S>,
     wram: [u8; WRAM_SIZE],
