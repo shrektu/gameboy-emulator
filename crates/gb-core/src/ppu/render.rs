@@ -1,6 +1,6 @@
 use super::{
     LCDC_BG_ENABLE_BIT, LCDC_BG_MAP_BIT, LCDC_OBJ_ENABLE_BIT, LCDC_TILE_DATA_BIT,
-    LCDC_WINDOW_MAP_BIT, OBJ_HEIGHT_8, OBJ_Y_OFFSET, OamObject, Ppu, TILE_SIZE,
+    LCDC_WINDOW_MAP_BIT, OBJ_HEIGHT_8, OBJ_Y_OFFSET, OamObject, Ppu, RENDER_VRAM_BANK, TILE_SIZE,
 };
 use crate::video::{DMG_SHADES, Pixel, SCREEN_WIDTH};
 
@@ -95,7 +95,7 @@ impl Ppu {
     fn tile_map_color(&self, map_base: usize, map_x: u8, map_y: u8) -> u8 {
         let tile_row = usize::from(map_y / TILE_SIZE) * TILE_MAP_WIDTH;
         let tile_col = usize::from(map_x / TILE_SIZE);
-        let tile_id = self.vram[map_base + tile_row + tile_col];
+        let tile_id = self.vram[RENDER_VRAM_BANK][map_base + tile_row + tile_col];
         let tile_addr = self.bg_win_tile_addr(tile_id);
         self.read_tile_color(tile_addr, map_y % TILE_SIZE, map_x % TILE_SIZE)
     }
@@ -173,8 +173,8 @@ impl Ppu {
 
     fn read_tile_color(&self, tile_addr: usize, row: u8, col: u8) -> u8 {
         let offset = tile_addr + usize::from(row) * TILE_ROW_BYTES;
-        let lo = self.vram[offset];
-        let hi = self.vram[offset + 1];
+        let lo = self.vram[RENDER_VRAM_BANK][offset];
+        let hi = self.vram[RENDER_VRAM_BANK][offset + 1];
         let bit = TILE_SIZE - 1 - col;
         (((hi >> bit) & 1) << 1) | ((lo >> bit) & 1)
     }

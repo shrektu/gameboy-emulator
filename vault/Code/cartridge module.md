@@ -1,6 +1,6 @@
 ---
 tags: [code, cartridge, mapper]
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # cartridge module
@@ -98,3 +98,7 @@ dedicated test.
 - Rumble output is not modelled.
 - The Nintendo logo and global checksum are not verified.
 - A ROM file longer than the declared size is accepted and the extra bytes are ignored.
+
+## M11, PR 1
+
+`CartridgeHeader::supports_cgb()` is true when header byte 0x0143 has bit 7 set (0x80 or 0xC0). `Model::from_header` uses it ([[model module]]). `Cartridge::tick` is called with the fixed-clock units, so the RTC does not speed up in double speed.

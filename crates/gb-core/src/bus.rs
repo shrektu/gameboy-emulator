@@ -2,18 +2,24 @@ use core::ops::{Deref, DerefMut};
 
 use crate::apu::Apu;
 use crate::cartridge::{Cartridge, RAM_END, RAM_START, ROM_END, RtcState};
+use crate::cgb::CgbRegisters;
 use crate::cpu::Bus;
 use crate::dma::Dma;
 use crate::interrupts::{Interrupt, InterruptController};
 use crate::joypad::{Buttons, Joypad};
+use crate::model::{Model, WRAM_BANKS};
 use crate::ppu::Ppu;
 use crate::serial::Serial;
 use crate::timer::Timer;
 use crate::video::{Pixel, SCREEN_WIDTH};
 
-const WRAM_SIZE: usize = 8 * 1024;
+const WRAM_BANK_SIZE: usize = 4 * 1024;
+const WRAM_SIZE: usize = WRAM_BANK_SIZE * WRAM_BANKS;
+const WRAM_BANK_MASK: u8 = (WRAM_BANKS - 1) as u8;
+const DEFAULT_WRAM_BANK: u8 = 1;
 const HRAM_SIZE: usize = 127;
-const T_CYCLES_PER_M_CYCLE: u8 = 4;
+const CPU_CLOCKS_PER_M_CYCLE: u8 = 4;
+const SPEED_SWITCH_PAUSE_UNITS: u32 = 8200;
 const OPEN_BUS: u8 = 0xFF;
 const UNUSABLE_OAM_VALUE: u8 = 0x00;
 
@@ -40,6 +46,7 @@ const APU_END: u16 = 0xFF3F;
 const PPU_START: u16 = 0xFF40;
 const DMA_REG: u16 = 0xFF46;
 const PPU_END: u16 = 0xFF4B;
+const REG_VBK: u16 = 0xFF4F;
 const HRAM_START: u16 = 0xFF80;
 const HRAM_END: u16 = 0xFFFE;
 const REG_IE: u16 = 0xFFFF;
@@ -55,22 +62,33 @@ pub(crate) struct SystemBus<R, S> {
     apu: Apu,
     dma: Dma,
     joypad: Joypad,
+    cgb: CgbRegisters,
+    model: Model,
+    stall_m_cycles: u32,
     t_cycles: u64,
 }
 
 impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
-    pub(crate) fn new(cartridge: Cartridge<R, S>, sample_rate: u32) -> SystemBus<R, S> {
+    pub(crate) fn new(
+        cartridge: Cartridge<R, S>,
+        sample_rate: u32,
+        model: Model,
+    ) -> SystemBus<R, S> {
+        let spec = model.spec();
         SystemBus {
             cartridge,
             wram: [0; WRAM_SIZE],
             hram: [0; HRAM_SIZE],
             interrupts: InterruptController::new_dmg(),
-            timer: Timer::new_dmg(),
-            serial: Serial::new(),
+            timer: Timer::new(spec.timer_counter),
+            serial: Serial::new(spec.serial_control, spec.serial_fast_clock),
             ppu: Ppu::new_dmg(),
             apu: Apu::new_dmg(sample_rate),
-            dma: Dma::new(),
+            dma: Dma::new(spec.dma_register),
             joypad: Joypad::new_dmg(),
+            cgb: CgbRegisters::default(),
+            model,
+            stall_m_cycles: 0,
             t_cycles: 0,
         }
     }
@@ -81,6 +99,10 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
 
     pub(crate) fn take_audio_samples(&mut self) -> &[[i16; 2]] {
         self.apu.take_samples()
+    }
+
+    pub(crate) fn model(&self) -> Model {
+        self.model
     }
 
     pub(crate) fn t_cycles(&self) -> u64 {
@@ -133,18 +155,37 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
         match address {
             0x0000..=ROM_END | RAM_START..=RAM_END => self.cartridge.read(address),
             VRAM_START..=VRAM_END => self.ppu.read_vram_unblocked(address - VRAM_START),
-            WRAM_START..=WRAM_END => self.wram[usize::from(address - WRAM_START)],
-            ECHO_START..=u16::MAX => self.wram[usize::from(address - ECHO_START)],
+            WRAM_START..=WRAM_END => self.wram[self.wram_index(address - WRAM_START)],
+            ECHO_START..=u16::MAX => self.wram[self.wram_index(address - ECHO_START)],
         }
     }
 
-    fn tick_m_cycle(&mut self) {
+    fn wram_bank(&self) -> usize {
+        usize::from((self.cgb.wram_bank() & WRAM_BANK_MASK).max(DEFAULT_WRAM_BANK))
+    }
+
+    fn wram_index(&self, offset: u16) -> usize {
+        let offset = usize::from(offset);
+        if offset < WRAM_BANK_SIZE {
+            offset
+        } else {
+            self.wram_bank() * WRAM_BANK_SIZE + offset - WRAM_BANK_SIZE
+        }
+    }
+
+    fn step_oam_dma(&mut self) {
         if let Some((source_address, index)) = self.dma.next_transfer() {
             let byte = self.read_dma_source(source_address);
             self.ppu.write_oam_dma(u16::from(index), byte);
         }
-        self.t_cycles = self.t_cycles.wrapping_add(u64::from(T_CYCLES_PER_M_CYCLE));
-        self.cartridge.tick(u32::from(T_CYCLES_PER_M_CYCLE));
+    }
+
+    fn advance_fixed_clock(&mut self, units: u8) {
+        self.t_cycles = self.t_cycles.wrapping_add(u64::from(units));
+        self.cartridge.tick(u32::from(units));
+    }
+
+    fn step_cpu_clocked_peripherals(&mut self) {
         let timer_events = self.timer.tick();
         if timer_events.timer_interrupt {
             self.interrupts.request(Interrupt::TIMER);
@@ -152,15 +193,63 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
         if timer_events.div_apu {
             self.apu.step_frame_sequencer(self.t_cycles);
         }
-        if self.serial.tick(T_CYCLES_PER_M_CYCLE) {
+        if self.serial.tick(CPU_CLOCKS_PER_M_CYCLE) {
             self.interrupts.request(Interrupt::SERIAL);
         }
-        let ppu_events = self.ppu.tick(T_CYCLES_PER_M_CYCLE);
+    }
+
+    fn step_ppu(&mut self, units: u8) {
+        let ppu_events = self.ppu.tick(units);
         if ppu_events.vblank {
             self.interrupts.request(Interrupt::VBLANK);
         }
         if ppu_events.stat {
             self.interrupts.request(Interrupt::STAT);
+        }
+    }
+
+    fn tick_m_cycle(&mut self) {
+        let units = self.cgb.units_per_m_cycle();
+        self.step_oam_dma();
+        self.advance_fixed_clock(units);
+        self.step_cpu_clocked_peripherals();
+        self.step_ppu(units);
+    }
+
+    pub(crate) fn is_stalled(&self) -> bool {
+        self.stall_m_cycles > 0
+    }
+
+    pub(crate) fn step_stall(&mut self) {
+        let units = self.cgb.units_per_m_cycle();
+        self.stall_m_cycles = self.stall_m_cycles.saturating_sub(1);
+        self.advance_fixed_clock(units);
+        self.step_ppu(units);
+    }
+
+    fn reset_div(&mut self) {
+        if self.timer.write_div() {
+            self.apu.step_frame_sequencer(self.t_cycles);
+        }
+    }
+
+    fn read_model_register(&self, address: u16) -> u8 {
+        if !self.model.is_cgb() {
+            return OPEN_BUS;
+        }
+        match address {
+            REG_VBK => self.ppu.read_vram_bank(),
+            _ => self.cgb.read(address),
+        }
+    }
+
+    fn write_model_register(&mut self, address: u16, value: u8) {
+        if !self.model.is_cgb() {
+            return;
+        }
+        match address {
+            REG_VBK => self.ppu.write_vram_bank(value),
+            _ => self.cgb.write(address, value),
         }
     }
 
@@ -175,8 +264,8 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
     fn read_mapped(&self, address: u16) -> u8 {
         match address {
             0x0000..=ROM_END | RAM_START..=RAM_END => self.cartridge.read(address),
-            WRAM_START..=WRAM_END => self.wram[usize::from(address - WRAM_START)],
-            ECHO_START..=ECHO_END => self.wram[usize::from(address - ECHO_START)],
+            WRAM_START..=WRAM_END => self.wram[self.wram_index(address - WRAM_START)],
+            ECHO_START..=ECHO_END => self.wram[self.wram_index(address - ECHO_START)],
             UNUSABLE_START..=UNUSABLE_END => UNUSABLE_OAM_VALUE,
             JOYPAD_P1 => self.joypad.read_p1(),
             SERIAL_SB => self.serial.read_sb(),
@@ -191,7 +280,7 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
             PPU_START..=PPU_END => self.ppu.read_register(address),
             HRAM_START..=HRAM_END => self.hram[usize::from(address - HRAM_START)],
             REG_IE => self.interrupts.read_ie(),
-            _ => OPEN_BUS,
+            _ => self.read_model_register(address),
         }
     }
 }
@@ -218,8 +307,14 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> Bus for SystemBus<R, S
         match address {
             0x0000..=ROM_END | RAM_START..=RAM_END => self.cartridge.write(address, value),
             VRAM_START..=VRAM_END => self.ppu.write_vram(address - VRAM_START, value),
-            WRAM_START..=WRAM_END => self.wram[usize::from(address - WRAM_START)] = value,
-            ECHO_START..=ECHO_END => self.wram[usize::from(address - ECHO_START)] = value,
+            WRAM_START..=WRAM_END => {
+                let index = self.wram_index(address - WRAM_START);
+                self.wram[index] = value;
+            }
+            ECHO_START..=ECHO_END => {
+                let index = self.wram_index(address - ECHO_START);
+                self.wram[index] = value;
+            }
             OAM_START..=OAM_END => {
                 if !self.dma.is_active() {
                     self.ppu.write_oam(address - OAM_START, value);
@@ -233,11 +328,7 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> Bus for SystemBus<R, S
             }
             SERIAL_SB => self.serial.write_sb(value),
             SERIAL_SC => self.serial.write_sc(value),
-            TIMER_DIV => {
-                if self.timer.write_div() {
-                    self.apu.step_frame_sequencer(self.t_cycles);
-                }
-            }
+            TIMER_DIV => self.reset_div(),
             TIMER_TIMA => self.timer.write_tima(value),
             TIMER_TMA => self.timer.write_tma(value),
             TIMER_TAC => self.timer.write_tac(value),
@@ -251,12 +342,25 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> Bus for SystemBus<R, S
             }
             HRAM_START..=HRAM_END => self.hram[usize::from(address - HRAM_START)] = value,
             REG_IE => self.interrupts.write_ie(value),
-            _ => {}
+            _ => self.write_model_register(address, value),
         }
     }
 
     fn idle(&mut self) {
         self.tick_m_cycle();
+    }
+
+    fn switch_speed(&mut self) -> bool {
+        if !self.model.is_cgb() || self.joypad.has_selected_held_button() {
+            return false;
+        }
+        if !self.cgb.complete_speed_switch() {
+            return false;
+        }
+        self.reset_div();
+        self.timer.set_double_speed(self.cgb.is_double_speed());
+        self.stall_m_cycles = SPEED_SWITCH_PAUSE_UNITS / u32::from(self.cgb.units_per_m_cycle());
+        true
     }
 
     fn pending_interrupts(&self) -> u8 {

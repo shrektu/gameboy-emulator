@@ -1,4 +1,3 @@
-const DMG_COUNTER: u16 = 0xABCC;
 const T_CYCLES_PER_M_CYCLE: u16 = 4;
 const TAC_MASK: u8 = 0x07;
 const TAC_UNUSED_BITS: u8 = 0xF8;
@@ -10,6 +9,7 @@ const BIT_3: u16 = 1 << 3;
 const BIT_5: u16 = 1 << 5;
 const BIT_7: u16 = 1 << 7;
 const BIT_12: u16 = 1 << 12;
+const BIT_13: u16 = 1 << 13;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TimerEvents {
@@ -25,18 +25,24 @@ pub(crate) struct Timer {
     tac: u8,
     reload_pending: bool,
     reloaded_this_cycle: bool,
+    div_apu_mask: u16,
 }
 
 impl Timer {
-    pub(crate) fn new_dmg() -> Timer {
+    pub(crate) fn new(counter: u16) -> Timer {
         Timer {
-            counter: DMG_COUNTER,
+            counter,
             tima: 0,
             tma: 0,
             tac: 0,
             reload_pending: false,
             reloaded_this_cycle: false,
+            div_apu_mask: BIT_12,
         }
+    }
+
+    pub(crate) fn set_double_speed(&mut self, double_speed: bool) {
+        self.div_apu_mask = if double_speed { BIT_13 } else { BIT_12 };
     }
 
     pub(crate) fn tick(&mut self) -> TimerEvents {
@@ -68,7 +74,7 @@ impl Timer {
     }
 
     fn div_apu_signal(&self) -> bool {
-        (self.counter & BIT_12) != 0
+        (self.counter & self.div_apu_mask) != 0
     }
 
     pub(crate) fn read_tima(&self) -> u8 {

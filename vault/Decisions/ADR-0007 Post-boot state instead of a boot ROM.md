@@ -1,6 +1,6 @@
 ---
 tags: [adr, decision, boot]
-updated: 2026-12-15
+updated: 2026-12-17
 ---
 
 # ADR-0007 Post-boot state instead of a boot ROM
@@ -39,8 +39,7 @@ shipped. Values in code:
 - Execution begins at 0x0100, the cartridge entry point, so the Nintendo logo scroll is not shown.
 - The header checksum is checked by the cartridge loader ([[Cartridge header]]), so a corrupt ROM is rejected at
   construction; the logo bytes are not compared.
-- The names `new_dmg` allow a later `Model` variant for CGB, which has different post-boot values
-  (`docs/ARCHITECTURE.md`: a new console model is one `Model` variant and one cargo feature).
+- Since M11 the values are in `ModelSpec` constants, one per model ([[ADR-0013 Console model as runtime data behind a cargo feature]]): the table above is the Dmg one, and the CGB model has its own (AF 0x1180, BC 0x0000, DE 0xFF56, HL 0x000D).
 - Open question: sound registers have no post-boot values yet because the APU does not exist; they must be
   added with it (M6). The mooneye `boot_regs-dmgABC` ROM passes, which checks the CPU registers. The post-boot
   LY and STAT phase is not verified by any test (M3), and `boot_div-*` and `boot_hwio-*` are not targeted

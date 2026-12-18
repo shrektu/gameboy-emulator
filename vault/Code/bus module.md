@@ -5,7 +5,7 @@ updated: 2026-12-17
 
 # bus module
 
-Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/bus.rs` (241 lines). Hardware:
+Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/bus.rs` (369 lines). Hardware:
 [[Memory map]].
 
 ## Responsibility
@@ -18,7 +18,7 @@ the peripherals by one M-cycle on every access; carries interrupt requests from 
 ```rust
 pub(crate) struct SystemBus<R, S> {
     cartridge: Cartridge<R, S>,
-    wram: [u8; 8 * 1024],
+    wram: [u8; WRAM_SIZE],   // 8 KiB, or 32 KiB with the `cgb` feature
     hram: [u8; 127],
     interrupts: InterruptController,
     timer: Timer,
@@ -27,11 +27,14 @@ pub(crate) struct SystemBus<R, S> {
     dma: Dma,
     apu: Apu,
     joypad: Joypad,
+    cgb: CgbRegisters,
+    model: Model,
+    stall_m_cycles: u32,
     t_cycles: u64,
 }
 ```
 
-Methods: `new(cartridge)`, `t_cycles() -> u64`, `take_serial_output() -> Option<u8>`,
+Methods: `new(cartridge, sample_rate, model)`, `model()`, `t_cycles() -> u64`, `take_serial_output() -> Option<u8>`,
 `cartridge_ram() -> &[u8]`, `set_buttons(Buttons)` (forwards to the joypad and requests the JOYPAD interrupt when
 a line fell), and the private `read_dma_source` and `tick_m_cycle`.
 
@@ -82,7 +85,15 @@ No unit tests of its own; exercised through the blargg, mooneye and joypad tests
 
 ## Known gaps
 
-- No sound or CGB registers; those addresses are open bus.
+- HDMA (FF51-FF55), palettes (FF68-FF6B), OPRI (FF6C) and PCM (FF76-FF77) are open bus until PR 2 and PR 3.
 - Mid-line register writes and the other PPU gaps are listed in [[ppu module]].
 - Each access happens after its cycle's tick. The passing blargg `mem_timing` and mooneye timer, interrupt and
   OAM DMA ROMs are the evidence that this order is right for the covered cases.
+
+## M11, PR 1: model, banks, two clocks, stall
+
+- `tick_m_cycle` is now `step_oam_dma`, `advance_fixed_clock`, `step_cpu_clocked_peripherals` (timer, serial) and `step_ppu`. `advance_fixed_clock` adds `cgb.units_per_m_cycle()` to `t_cycles` (4 in normal speed, 2 in double speed) and ticks the cartridge with it; `step_ppu` ticks the PPU with the same number. The timer and serial port tick 4 per M-cycle on every access, so in double speed they run twice as fast relative to the fixed clock. The APU follows `t_cycles`, and the frame sequencer follows DIV bit 13 in double speed ([[timer module]]).
+- WRAM is `WRAM_BANKS` banks of 4 KiB (2 without the feature, 8 with it). `wram_index` maps an offset in 0xC000-0xDFFF or the echo range: offsets below 4 KiB are bank 0, the rest the bank selected by SVBK (0 selects 1). The same mapping serves CPU access, echo RAM, `peek` and the OAM DMA source. VRAM banking is in the PPU ([[ppu module]]).
+- Unmatched addresses go to `read_model_register` and `write_model_register`: FF4F to the PPU's VBK and everything else to `CgbRegisters` ([[cgb module]]), both only when `model.is_cgb()`; on Dmg they stay open bus.
+- `switch_speed()` (the `cpu::Bus` method used by STOP) returns false unless the model is Cgb, no selected button is held ([[joypad module]]) and KEY1 is armed. Otherwise it toggles the speed, clears the arm bit, writes DIV, switches the timer's frame-sequencer bit and sets `stall_m_cycles` to 8,200 units divided by the new units per M-cycle ([[CGB speed switch]]).
+- `is_stalled()` and `step_stall()`: a stalled M-cycle decrements the counter, advances the fixed clock and the PPU and does nothing else, so the timer, serial port and OAM DMA stand still. `GameBoy::step` calls it instead of a CPU step ([[machine module]]). HDMA in PR 2 is meant to reuse it.

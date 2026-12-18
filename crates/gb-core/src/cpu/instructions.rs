@@ -25,7 +25,9 @@ pub(crate) fn execute<B: Bus>(cpu: &mut Cpu, bus: &mut B, opcode: u8) {
         }
         0x10 => {
             let _ = cpu.fetch_u8(bus);
-            cpu.state = CpuState::Halted;
+            if !bus.switch_speed() {
+                cpu.state = CpuState::Halted;
+            }
         }
         0x18 => {
             let offset = cpu.fetch_u8(bus);

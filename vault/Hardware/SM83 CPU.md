@@ -1,6 +1,6 @@
 ---
 tags: [hardware, cpu, sm83]
-updated: 2026-12-15
+updated: 2026-12-17
 ---
 
 # SM83 CPU
@@ -115,7 +115,7 @@ second sample is empty. Primary source: the mooneye ROM `acceptance/interrupts/i
 ## STOP
 
 `STOP` (0x10) consumes one extra byte and puts the CPU in the `Halted` state, i.e. it behaves like `HALT`
-without the HALT bug. STOP does not reset DIV. Real STOP mode comes with the CGB speed switch (M11); a review
+without the HALT bug. STOP does not reset DIV. On a CGB with KEY1 armed, STOP performs the speed switch instead (M11, PR 1, [[CGB speed switch]]); a review
 finding asking for it in M1 was rejected and is a known gap. The SingleStepTests vector for 0x10 is skipped
 because it models STOP with two extra internal cycles that do not match hardware.
 
@@ -127,7 +127,7 @@ running. This matches the rule in `docs/ARCHITECTURE.md` that the core never pan
 
 ## Not modelled after M2
 
-- STOP semantics beyond HALT: no DIV reset, no speed switch (M11).
+- STOP semantics beyond HALT: no DIV reset without a speed switch; a speed switch is only on the CGB model (M11). A held selected button together with a pending interrupt on STOP is not modelled.
 - Exact VBlank timing, needed by `di_timing-GS` and `halt_ime1_timing2-GS` (moved to M3, see [[Roadmap]]).
 
 ## Open questions

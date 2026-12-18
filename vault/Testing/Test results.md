@@ -94,7 +94,7 @@ runs through `render_until` with a callback that never stops, which `render_fram
 
 ## M9 (graphics viewer, PR 3 of 3)
 
-On `feature/m9-graphics-viewer` (2026-12-17, not merged): `cargo fmt --all --check`, `cargo clippy --workspace
+On `feature/m9-graphics-viewer` (2026-12-17, merged as PR #11, merge `5333e4e`): `cargo fmt --all --check`, `cargo clippy --workspace
 --all-targets -- -D warnings` and `cargo test --workspace` pass, as reported by the implementer; the three new tests
 compare the decoded images with rendered frames ([[Test suites]]). The four sub-views were driven by hand on a virtual X
 display (Xvfb) with dmg-acid2: tiles with hover, background with its outline and hover, window, and the scrolled sprite
@@ -125,6 +125,10 @@ Not checked:
 - A real gamepad and the left stick were not tried.
 - Browsers other than Chromium were not reported as checked.
 
+## M11 (CGB machine base, PR 1 of 4)
+
+On `feature/m11-cgb-core` (2026-12-17, not merged): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass with and without `--features gb-core/cgb`; `gb-core` builds for `thumbv6m-none-eabi`, `thumbv8m.main-none-eabihf` and `wasm32-unknown-unknown`, each with and without `--features cgb`. With the feature blargg `cpu_instrs`, `instr_timing` and `mem_timing` pass on `Model::Cgb`. AGE speed-switch ROMs: one of six passes (`spsw-div-cgbBCE`), see [[Test suites]]. `size_of GameBoy<&[u8], &mut [u8]>`: 19,472 bytes without the feature, 52,240 with it. Speed was not measured.
+
 ## Speed measurement
 
 Measured at M1 (before the M2 and M3 changes; not repeated since, and the M3 renderer now adds pixel work): combined `cpu_instrs.gb` on the development PC, release build: 53.48 s of emulated time finished in 0.49 s,
@@ -135,6 +139,7 @@ emulated time (derived: 53.48 / 60).
 
 ## Known failing behaviour (not caught by any test)
 
+- CGB (M11, PR 1): five of the six AGE speed-switch ROMs fail (`spsw-ch2-lc-delay-cgbBCE`, `spsw-mode0-cgbBCE`, `spsw-stop-prefetch-cgbBCE`, `spsw-tima-cgbBC`, `spsw-tima-cgbE`); not investigated.
 Behaviour that no test covers (the dispatch and timer paths are now checked by mooneye ROMs, see above):
 
 - Dispatch with the HALT bug armed (the vectors report no pending interrupts; no mooneye ROM is known to cover it).
@@ -158,3 +163,4 @@ works as a whole, see [[Development]]).
 - 2026-12-16: M6 added blargg `dmg_sound` 01-12 and `tests/audio.rs`; all pass.
 - 2026-12-16: M7 added the mooneye mbc1, mbc2 and mbc5 suites, `mbc3-tester`, `rtc3test` and the RTC API test; all pass.
 - 2026-12-17: M8 added three `gb-web` tests and the `gb-host` tests; all pass. The page was checked with a headless browser script only.
+- 2026-12-17: M11 PR 1 added `tests/model.rs`, `tests/cgb.rs` and the CGB runs of the DMG-forced suites; all pass with and without the feature.

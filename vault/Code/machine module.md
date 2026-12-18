@@ -5,7 +5,7 @@ updated: 2026-12-17
 
 # machine module
 
-Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/machine.rs` (105 lines).
+Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/machine.rs` (179 lines).
 
 ## Responsibility
 
@@ -18,6 +18,8 @@ pub struct GameBoy<R, S> { cpu: Cpu, bus: SystemBus<R, S>, frame_cycles: u32 }
 
 impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
     pub fn new(rom: R, ram: S, sample_rate: u32) -> Result<GameBoy<R, S>, CartridgeError>;
+    pub fn with_model(rom: R, ram: S, sample_rate: u32, model: Model) -> Result<GameBoy<R, S>, CartridgeError>;
+    pub fn model(&self) -> Model;
     pub fn step(&mut self) -> u32;
     pub fn run_frame<V: VideoSink, A: AudioSink>(&mut self, video: &mut V, audio: &mut A) -> u32;
     pub fn skip_frame<A: AudioSink>(&mut self, audio: &mut A) -> u32;
@@ -33,11 +35,12 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
 }
 ```
 
-- `new` builds a `Cartridge` (header validation, RAM size check, see [[cartridge module]]), then `Cpu::new_dmg()`.
-  When the header checksum byte (0x014D, kept by `CartridgeHeader`) is 0x00 it sets the CPU flags to `Flags::ZERO`
-  (F = 0x80); otherwise F stays 0xB0. The CPU itself never sees the cartridge. Then `SystemBus::new`. The machine
+- `new` builds a `Cartridge` (header validation, RAM size check, see [[cartridge module]]), then `Model::from_header` (Cgb only when the `cgb` feature is on and header byte 0x0143 has bit 7 set, otherwise Dmg) and `Cpu::new(model.spec())`.
+  When the model data says a zero header checksum clears the carries (`checksum_zero_clears_carries`, Dmg only) and the
+  header checksum byte (0x014D, kept by `CartridgeHeader`) is 0x00, it sets the CPU flags to `Flags::ZERO`
+  (F = 0x80); otherwise F stays as the model's boot value (0xB0 on Dmg, 0x80 on Cgb). The CPU itself never sees the cartridge. Then `SystemBus::new`. The machine
   starts in the post-boot state ([[ADR-0007 Post-boot state instead of a boot ROM]]).
-- `step` runs one CPU step (one instruction, one interrupt dispatch, or one read cycle while halted, or one idle cycle while locked)
+- `step` runs one stalled M-cycle while the bus has a stall pending, otherwise one CPU step (one instruction, one interrupt dispatch, or one read cycle while halted, or one idle cycle while locked)
   and returns the number of T-cycles it took, computed as the difference of the bus T-cycle counter before and
   after (`wrapping_sub`, cast to `u32`).
 - `run_frame(&mut video, &mut audio) -> u32` emulates until the next VBlank entry and returns the T-cycles spent. With the LCD
@@ -102,3 +105,11 @@ Driven through `GameBoy` by `tests/blargg.rs`, `tests/mooneye.rs`, `tests/joypad
 
 - No audio sink, no save-state API. Input is only the pressed set via `set_buttons`.
 - `step` returns T-cycles as `u32`; the bus counter is `u64` and wraps.
+
+## M11, PR 1
+
+- `with_model` builds the machine with a forced model; `new` is `with_model` with the model chosen from the header. `model()` returns it ([[model module]]).
+- `step` and the value it returns are in 4.194304 MHz units in both speeds, because the bus counts the fixed clock. `T_CYCLES_PER_FRAME` (70,224) therefore stays the frame length, also for the LCD-off frame, in double speed.
+- A stall (the CGB speed switch pause, [[CGB speed switch]]) makes `step` run one stalled bus M-cycle instead of a CPU step, so `run_frame_inner` delivers lines, audio and the frame end during it. `run_until` calls `stop` only when no stall is pending, i.e. after the step that ends the stall (the CPU state does not change during it, so a breakpoint at the next PC would otherwise fire on every stalled cycle); a frame end inside a stall still ends the frame.
+
+Known gaps added: no DMG compatibility mode on a CGB (a forced `Model::Cgb` on a monochrome ROM runs in full CGB mode); with the feature on, a Dmg-model machine still allocates the CGB-sized RAM.

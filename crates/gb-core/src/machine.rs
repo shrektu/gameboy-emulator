@@ -7,6 +7,7 @@ use crate::cpu::Cpu;
 use crate::cpu::registers::Flags;
 use crate::debug::{CpuSnapshot, RunOutcome};
 use crate::joypad::Buttons;
+use crate::model::Model;
 use crate::video::{Pixel, SCREEN_WIDTH, VideoSink};
 
 const T_CYCLES_PER_FRAME: u32 = 70_224;
@@ -26,20 +27,44 @@ pub struct GameBoy<R, S> {
 impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
     pub fn new(rom: R, ram: S, sample_rate: u32) -> Result<GameBoy<R, S>, CartridgeError> {
         let cartridge = Cartridge::new(rom, ram)?;
-        let mut cpu = Cpu::new_dmg();
-        if cartridge.header().header_checksum() == 0 {
+        let model = Model::from_header(cartridge.header());
+        Ok(GameBoy::from_cartridge(cartridge, sample_rate, model))
+    }
+
+    pub fn with_model(
+        rom: R,
+        ram: S,
+        sample_rate: u32,
+        model: Model,
+    ) -> Result<GameBoy<R, S>, CartridgeError> {
+        let cartridge = Cartridge::new(rom, ram)?;
+        Ok(GameBoy::from_cartridge(cartridge, sample_rate, model))
+    }
+
+    fn from_cartridge(cartridge: Cartridge<R, S>, sample_rate: u32, model: Model) -> GameBoy<R, S> {
+        let spec = model.spec();
+        let mut cpu = Cpu::new(spec);
+        if spec.checksum_zero_clears_carries && cartridge.header().header_checksum() == 0 {
             cpu.registers.f = Flags::ZERO;
         }
-        Ok(GameBoy {
+        GameBoy {
             cpu,
-            bus: SystemBus::new(cartridge, sample_rate),
+            bus: SystemBus::new(cartridge, sample_rate, model),
             frame_cycles: 0,
-        })
+        }
+    }
+
+    pub fn model(&self) -> Model {
+        self.bus.model()
     }
 
     pub fn step(&mut self) -> u32 {
         let start = self.bus.t_cycles();
-        self.cpu.step(&mut self.bus);
+        if self.bus.is_stalled() {
+            self.bus.step_stall();
+        } else {
+            self.cpu.step(&mut self.bus);
+        }
         self.bus.t_cycles().wrapping_sub(start) as u32
     }
 
@@ -114,7 +139,7 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
             self.deliver_ready_line(video.as_deref_mut());
             self.deliver_audio(audio);
             let frame_finished = self.take_frame_end();
-            let stopped = stop(self.cpu_state());
+            let stopped = !self.bus.is_stalled() && stop(self.cpu_state());
             if frame_finished || stopped {
                 break (frame_finished, stopped);
             }

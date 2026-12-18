@@ -8,10 +8,45 @@ updated: 2026-12-17
 Part of [[Home]]. One entry per commit, newest first: what changed and why, linked to the notes it touched.
 Rule: every commit adds an entry here (see [[Development]]).
 
-## Unreleased — M9, PR 3 of 3 (graphics viewer)
+## Unreleased — M11, PR 1 of 4 (CGB machine base)
 
-Milestone M9 ([[Roadmap]]): the last of three pull requests; M9 is complete with it. No commit hash and no merge yet for
-this entry.
+Milestone M11 ([[Roadmap]]): the first of four pull requests. No commit hash and no merge yet for this entry. No visible
+change for users: hosts do not enable the new `cgb` cargo feature, and without it the core behaves as before.
+
+- New cargo feature `cgb` in `gb-core` (off by default) and the public `Model { Dmg, Cgb }` ([[model module]],
+  [[ADR-0013 Console model as runtime data behind a cargo feature]]). `GameBoy::new` keeps its signature and picks Cgb when header
+  byte 0x0143 has bit 7 set and the feature is on; `GameBoy::with_model` forces a model and `model()` returns it;
+  `CartridgeHeader::supports_cgb()` exposes the flag ([[Cartridge header]]). Per-model values (boot registers, DIV counter, SC,
+  DMA register, the zero-checksum flag rule) moved into `ModelSpec`, so the zero-checksum rule now applies to the Dmg model only.
+- On the Cgb model: WRAM in eight banks (SVBK FF70, also through echo RAM and the OAM DMA source), VRAM in two banks (VBK FF4F,
+  the renderer still reads bank 0), KEY1 and the speed switch through STOP, double speed for the CPU, timer, serial port and OAM
+  DMA with the PPU, APU, cartridge clock and the cycle count returned to hosts on the fixed clock, the frame sequencer from DIV
+  bit 13, the serial fast clock, FF72-FF75 and RP as plain registers, FF4C reading 0xFF and the CGB post-boot registers
+  ([[cgb module]], [[CGB registers]], [[CGB speed switch]]). HDMA, palettes, OPRI and PCM registers stay open bus. A held selected
+  button makes an armed STOP enter HALT instead of switching ([[joypad module]]). On the Dmg model all these addresses behave as before.
+- The speed-switch pause is a stall in the bus: `GameBoy::step` runs one stalled M-cycle per call, so lines, audio and the frame end
+  are delivered during it, and `run_until` calls `stop` only after the stall ([[bus module]], [[machine module]]). Review found two
+  defects fixed before this entry: the zero-checksum rule ran on the Cgb model, and the pause ran inside one CPU step, which lost
+  scanlines.
+- CI runs clippy and the tests with `--features gb-core/cgb` and builds `gb-core` with the feature for the two thumb targets and wasm32.
+- Tests ([[Test suites]], [[Test results]]): the DMG suites force `Model::Dmg` and pass with and without the feature; with the feature
+  blargg `cpu_instrs`, `instr_timing` and `mem_timing` pass on Cgb; a hand-written ROM checks banks, register masks and the speed
+  switch (twice the CPU work and DIV per frame, frame length 70,224, every line delivered, `stop` called once, a held button blocks the
+  switch); model selection from the header flag; one of six AGE speed-switch ROMs passes.
+- Known gaps: five AGE speed-switch ROMs fail (`spsw-ch2-lc-delay-cgbBCE`, `spsw-mode0-cgbBCE`, `spsw-stop-prefetch-cgbBCE`,
+  `spsw-tima-cgbBC`, `spsw-tima-cgbE`; not investigated); the pause length and interrupts during the pause; the PPU keeps drawing
+  normally during the pause (hardware shows black lines in some modes); OAM DMA from pages 0xE0-0xFF reads the WRAM mirror; a held
+  button with a pending interrupt on STOP; no DMG compatibility mode; the CGB initial DIV is the DMG value; 0xFEA0-0xFEFF reads 0.
+- `size_of GameBoy`: 19,472 bytes without the feature, 52,240 with it.
+- Vault and docs: new notes [[model module]], [[cgb module]], [[CGB registers]], [[CGB speed switch]] and
+  [[ADR-0013 Console model as runtime data behind a cargo feature]]; changed [[bus module]], [[cpu module]], [[machine module]], [[timer module]],
+  [[serial module]], [[ppu module]], [[dma module]], [[joypad module]], [[cartridge module]], [[gb-core overview]], [[Memory map]],
+  [[Cartridge header]], [[Timer]], [[Serial port]], [[OAM DMA]], [[SM83 CPU]], [[ADR-0007 Post-boot state instead of a boot ROM]],
+  [[Roadmap]], [[Home]], [[Test suites]], [[Test results]]; `docs/ARCHITECTURE.md`.
+
+## M9, PR 3 of 3 (graphics viewer, merged as PR #11, merge `5333e4e`)
+
+Milestone M9 ([[Roadmap]]): the last of three pull requests; M9 is complete with it.
 
 - The debugger window's central area gets two tabs, Code and Graphics ([[gb-desktop debugger window module]]). Graphics
   has four sub-views, all read only and DMG only, from the snapshot of the registers and memory ([[gb-desktop debugger graphics module]]):

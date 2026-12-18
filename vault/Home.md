@@ -10,7 +10,7 @@ made, what the tests say, and what is still missing. Every commit updates the [[
 touches (see [[Development]]). Code carries no comments, so the explanations live here and in `docs/`.
 
 Current state (2026-12-17): M0 to M3 and M5 to M7 are merged (PR #1 to #3 and #5 to #7); M4 (speed measurement) is
-deferred until dev boards exist; M8 (browser build) and M9 PR 1 and PR 2 of 3 are merged (PR #8, PR #9, PR #10); M9 PR 3 of 3 (the graphics viewer) is implemented, which completes M9. See
+deferred until dev boards exist; M8 (browser build) and M9 (debugger, PR #9 to PR #11) are merged; M11 (Game Boy Color) is in progress: PR 1 of 4, the machine base behind the `cgb` cargo feature, is implemented and not merged. See
 [[Roadmap]].
 
 ## Project
@@ -34,6 +34,7 @@ deferred until dev boards exist; M8 (browser build) and M9 PR 1 and PR 2 of 3 ar
 - [[ADR-0010 APU catch-up model and audio-governed wall-clock pacing]] - the APU model and the desktop audio pacing.
 - [[ADR-0011 RTC on emulated time and BGB footer saves]] - the clock counts emulated time; desktop saves use the BGB/VBA-M footer.
 - [[ADR-0012 Browser pacing audio transport and saves]] - hosts pass time in, postMessage audio, IndexedDB saves by ROM hash.
+- [[ADR-0013 Console model as runtime data behind a cargo feature]] - `Model`, `ModelSpec` and the `cgb` feature.
 
 ## Hardware reference (as this project models it)
 
@@ -50,6 +51,8 @@ deferred until dev boards exist; M8 (browser build) and M9 PR 1 and PR 2 of 3 ar
 - [[Serial port]] - SB and SC, the transfer as modelled, how test ROMs print.
 - [[APU]] - registers, frame sequencer, channels, DMG quirks, mixing.
 - [[OAM DMA]] - the transfer timeline, OAM blocking, sources, FF46.
+- [[CGB registers]] - KEY1, VBK, RP, SVBK and the plain CGB registers.
+- [[CGB speed switch]] - double speed, the two clocks and the stall.
 - [[Joypad]] - P1, buttons, the line-edge JOYPAD interrupt.
 - [[PPU timing]] - modes and dot counts, STAT line, LY quirks, LCD on and off, access blocking, mode-3 length.
 - [[PPU rendering]] - background, window line counter, objects, DMG priority, palettes.
@@ -69,6 +72,8 @@ deferred until dev boards exist; M8 (browser build) and M9 PR 1 and PR 2 of 3 ar
 - [[audio module]] - public `AudioSink`, `NullAudio`, sample-rate limits.
 - [[interrupts module]] - `InterruptController`.
 - [[dma module]] - `Dma` state machine for OAM DMA.
+- [[model module]] - `Model` and `ModelSpec`, the per-console data.
+- [[cgb module]] - `CgbRegisters`: KEY1, SVBK, RP and FF72-FF75.
 - [[joypad module]] - `Joypad` and the public `Buttons`.
 
 ## Code (crates/gb-host)

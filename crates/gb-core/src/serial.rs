@@ -1,8 +1,10 @@
 const SC_TRANSFER_BIT: u8 = 0x80;
 const SC_INTERNAL_CLOCK_BIT: u8 = 0x01;
 const SC_START_INTERNAL_MASK: u8 = SC_TRANSFER_BIT | SC_INTERNAL_CLOCK_BIT;
+const SC_FAST_CLOCK_BIT: u8 = 0x02;
 const SC_UNUSED_BITS: u8 = 0x7E;
 const TRANSFER_CYCLES: u16 = 4096;
+const FAST_TRANSFER_CYCLES: u16 = 128;
 const DISCONNECTED_BYTE: u8 = 0xFF;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -11,15 +13,17 @@ pub(crate) struct Serial {
     sc: u8,
     cycles_left: u16,
     output: Option<u8>,
+    fast_clock: bool,
 }
 
 impl Serial {
-    pub(crate) fn new() -> Serial {
+    pub(crate) fn new(control: u8, fast_clock: bool) -> Serial {
         Serial {
             sb: 0,
-            sc: 0,
+            sc: control,
             cycles_left: 0,
             output: None,
+            fast_clock,
         }
     }
 
@@ -45,14 +49,30 @@ impl Serial {
     }
 
     pub(crate) fn read_sc(&self) -> u8 {
-        self.sc | SC_UNUSED_BITS
+        self.sc | self.unused_bits()
+    }
+
+    fn unused_bits(&self) -> u8 {
+        if self.fast_clock {
+            SC_UNUSED_BITS & !SC_FAST_CLOCK_BIT
+        } else {
+            SC_UNUSED_BITS
+        }
+    }
+
+    fn transfer_cycles(&self) -> u16 {
+        if self.fast_clock && (self.sc & SC_FAST_CLOCK_BIT) != 0 {
+            FAST_TRANSFER_CYCLES
+        } else {
+            TRANSFER_CYCLES
+        }
     }
 
     pub(crate) fn write_sc(&mut self, value: u8) {
         self.sc = value;
         if (value & SC_START_INTERNAL_MASK) == SC_START_INTERNAL_MASK {
             self.output = Some(self.sb);
-            self.cycles_left = TRANSFER_CYCLES;
+            self.cycles_left = self.transfer_cycles();
         } else {
             self.cycles_left = 0;
         }
