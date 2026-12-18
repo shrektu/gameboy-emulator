@@ -31,8 +31,11 @@ impl LengthCounter {
         }
     }
 
-    pub(crate) fn power_off(&mut self) {
+    pub(crate) fn power_off(&mut self, clear: bool) {
         self.enabled = false;
+        if clear {
+            self.counter = 0;
+        }
     }
 
     pub(crate) fn load(&mut self, length: u8) {

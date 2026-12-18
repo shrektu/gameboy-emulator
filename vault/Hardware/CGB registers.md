@@ -26,7 +26,8 @@ address reads 0xFF and ignores writes.
 | 0xFF69, 0xFF6B | BCPD, OCPD | Palette data; blocked in mode 3 (reads 0xFF, writes ignored); see [[CGB palettes]] |
 | 0xFF6C | OPRI | Bit 0: 0 orders objects by OAM index, 1 by X; other bits read 1; 0 after boot on a CGB cartridge; writes are ignored |
 
-Open bus until PR 3: PCM FF76-FF77.
+| 0xFF76 | PCM12 | Read only, Cgb model only (open bus on the Dmg model): channel 1 output in bits 0-3, channel 2 in bits 4-7; see [[APU]] |
+| 0xFF77 | PCM34 | Read only, Cgb model only: channel 3 output in bits 0-3, channel 4 in bits 4-7 |
 
 ## Not modelled
 

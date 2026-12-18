@@ -442,3 +442,46 @@ fn run_until_stops_once_after_an_hdma_block_is_copied() {
         .collect();
     assert_eq!(copied, source);
 }
+
+const PCM12_REG: u8 = 0x76;
+const PCM34_REG: u8 = 0x77;
+const WAVE_RAM_BYTES: u8 = 16;
+const WAVE_RAM_START_REG: u8 = 0x30;
+
+fn pcm_program() -> Program {
+    let filled = (0..WAVE_RAM_BYTES).fold(Program::default().ld_a(0xFF), |program, offset| {
+        program.store_io(WAVE_RAM_START_REG + offset)
+    });
+    filled
+        .ld_a(0x80)
+        .store_io(0x26)
+        .store_io(0x1A)
+        .ld_a(0x20)
+        .store_io(0x1C)
+        .ld_a(0xFF)
+        .store_io(0x1D)
+        .ld_a(0x87)
+        .store_io(0x1E)
+        .load_io(PCM12_REG)
+        .store_io(0x80)
+        .load_io(PCM34_REG)
+        .store_io(0x81)
+}
+
+#[test]
+fn pcm_registers_expose_the_channel_outputs_on_cgb_only() {
+    let mut cgb = common::game_boy_with_model(pcm_program().rom(), Model::Cgb);
+    let mut dmg = common::game_boy_with_model(pcm_program().rom(), Model::Dmg);
+
+    run_for(&mut cgb, FRAME_T_CYCLES);
+    run_for(&mut dmg, FRAME_T_CYCLES);
+
+    assert_eq!(result(&cgb, 0), 0x00, "PCM12 with both square channels off");
+    assert_eq!(
+        result(&cgb, 1),
+        0x0F,
+        "PCM34 with the wave channel at full level"
+    );
+    assert_eq!(result(&dmg, 0), 0xFF, "PCM12 is open bus on the DMG");
+    assert_eq!(result(&dmg, 1), 0xFF, "PCM34 is open bus on the DMG");
+}

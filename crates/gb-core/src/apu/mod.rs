@@ -5,6 +5,7 @@ mod noise;
 mod square;
 mod wave;
 
+use crate::model::SoundQuirks;
 use mixer::Mixer;
 use noise::NoiseChannel;
 use square::SquareChannel;
@@ -64,7 +65,10 @@ const NR44_MASK: u8 = 0xBF;
 const NR50_MASK: u8 = 0x00;
 const NR51_MASK: u8 = 0x00;
 const NR52_MASK: u8 = 0x70;
+const PCM12_ADDR: u16 = 0xFF76;
+const PCM34_ADDR: u16 = 0xFF77;
 const OPEN_BUS: u8 = 0xFF;
+const PCM_CHANNEL_SHIFT: u8 = 4;
 
 const POWER_BIT: u8 = 0x80;
 const CH1_BIT: u8 = 0x01;
@@ -84,6 +88,7 @@ pub(crate) struct Apu {
     mixer: Mixer,
     nr50: u8,
     nr51: u8,
+    quirks: SoundQuirks,
     powered: bool,
     frame_seq_step: u8,
     last_t_cycle: u64,
@@ -92,15 +97,16 @@ pub(crate) struct Apu {
 }
 
 impl Apu {
-    pub(crate) fn new_dmg(sample_rate: u32) -> Self {
+    pub(crate) fn new(sample_rate: u32, quirks: SoundQuirks) -> Self {
         Self {
             ch1: SquareChannel::new_dmg_ch1(),
             ch2: SquareChannel::new_dmg_ch2(),
-            ch3: WaveChannel::new_dmg(),
+            ch3: WaveChannel::new_dmg(quirks.wave_access_window),
             ch4: NoiseChannel::new_dmg(),
             mixer: Mixer::new(sample_rate),
             nr50: DMG_NR50,
             nr51: DMG_NR51,
+            quirks,
             powered: true,
             frame_seq_step: 0,
             last_t_cycle: 0,
@@ -199,6 +205,8 @@ impl Apu {
             NR50_ADDR => self.nr50 | NR50_MASK,
             NR51_ADDR => self.nr51 | NR51_MASK,
             NR52_ADDR => self.read_nr52(),
+            PCM12_ADDR => pcm_byte(self.ch1.output(), self.ch2.output()),
+            PCM34_ADDR => pcm_byte(self.ch3.output(), self.ch4.output()),
             WAVE_RAM_START..=WAVE_RAM_END => self
                 .ch3
                 .read_wave_ram(usize::from(address - WAVE_RAM_START)),
@@ -218,6 +226,9 @@ impl Apu {
             return;
         }
         if !self.powered {
+            if self.quirks.length_follows_power {
+                return;
+            }
             match address {
                 NR11_ADDR => self.ch1.write_nrx1(value, false),
                 NR21_ADDR => self.ch2.write_nrx1(value, false),
@@ -278,15 +289,20 @@ impl Apu {
             self.powered = false;
             self.nr50 = 0;
             self.nr51 = 0;
-            self.ch1.power_off();
-            self.ch2.power_off();
-            self.ch3.power_off();
-            self.ch4.power_off();
+            let clear = self.quirks.length_follows_power;
+            self.ch1.power_off(clear);
+            self.ch2.power_off(clear);
+            self.ch3.power_off(clear);
+            self.ch4.power_off(clear);
         } else if !self.powered && new_power {
             self.powered = true;
             self.frame_seq_step = 0;
         }
     }
+}
+
+fn pcm_byte(low: Option<u8>, high: Option<u8>) -> u8 {
+    low.unwrap_or(0) | (high.unwrap_or(0) << PCM_CHANNEL_SHIFT)
 }
 
 fn with_frequency_low(frequency: u16, value: u8) -> u16 {

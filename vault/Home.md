@@ -10,7 +10,7 @@ made, what the tests say, and what is still missing. Every commit updates the [[
 touches (see [[Development]]). Code carries no comments, so the explanations live here and in `docs/`.
 
 Current state (2026-12-18): M0 to M3 and M5 to M7 are merged (PR #1 to #3 and #5 to #7); M4 (speed measurement) is
-deferred until dev boards exist; M8 (browser build) and M9 (debugger, PR #9 to PR #11) are merged; M11 (Game Boy Color) is in progress: PR 1 of 4, the machine base behind the `cgb` cargo feature, is merged (PR #12, merge `4faa526`); PR 2 (colour picture, CGB DMA, hosts with the feature) is implemented and not merged. See
+deferred until dev boards exist; M8 (browser build) and M9 (debugger, PR #9 to PR #11) are merged; M11 (Game Boy Color) is in progress: PR 1 of 4, the machine base behind the `cgb` cargo feature, is merged (PR #12, merge `4faa526`); PR 2 (colour picture, CGB DMA, hosts with the feature) is merged (PR #13, merge `5c33499`); PR 3 (CGB sound differences, PCM12 and PCM34) is implemented and not merged. See
 [[Roadmap]].
 
 ## Project

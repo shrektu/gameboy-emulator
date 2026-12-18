@@ -1,6 +1,6 @@
 ---
 tags: [hardware, apu, audio]
-updated: 2026-12-16
+updated: 2026-12-18
 ---
 
 # APU
@@ -8,7 +8,7 @@ updated: 2026-12-16
 Part of [[Home]]. Reference for the Game Boy sound hardware as the core models it (milestone M6). Code:
 [[apu module]] (`apu/`), output API [[audio module]], desktop consumer [[gb-desktop audio module]]. Decision:
 [[ADR-0010 APU catch-up model and audio-governed wall-clock pacing]]. Verified by blargg `dmg_sound` 01-12
-([[Test results]]).
+and, on the Cgb model, `cgb_sound` 01-12 ([[Test results]]).
 
 ## Registers (0xFF10-0xFF3F)
 
@@ -65,6 +65,15 @@ Each is exercised by a blargg `dmg_sound` ROM:
 - power off clears the registers but keeps the length counters (DMG behaviour) and wave RAM; while off, length
   registers (NRx1) stay writable.
 
+## CGB differences implemented (M11, PR 3)
+
+Source: Pan Docs (Audio, Audio details, CGB registers) and the blargg `cgb_sound` ROMs, which pass. Two flags in `ModelSpec` (`SoundQuirks`, see [[model module]]):
+
+- `length_follows_power`: powering off also zeroes the length counters (a trigger then reloads the full length), and while the power is off writes to NRx1 are ignored; on the DMG the counters survive and NRx1 stays writable;
+- `wave_access_window` off: while channel 3 plays, the CPU reads and writes the byte the channel is currently playing at any time (no 2 T-cycle window, no 0xFF reads), and a trigger while playing does not corrupt wave RAM.
+
+PCM12 (0xFF76) holds the digital output of channel 1 in bits 0-3 and channel 2 in bits 4-7; PCM34 (0xFF77) channel 3 in bits 0-3 and channel 4 in bits 4-7. They are read only, exist on the Cgb model only (open bus on the DMG) and read 0 for a channel that is off or has its DAC off. They are built from the same `output()` values the mixer uses, so they cost nothing per sample.
+
 ## Mixing and output
 
 Each channel has a DAC: DAC off contributes 0, DAC on maps 0..15 to a signed value centred on 0 (`15 - 2 * level`).
@@ -74,6 +83,7 @@ with a cutoff of about 15 Hz removes the DC offset. Details in [[apu module]].
 
 ## Not modelled
 
-- CGB behaviour of the APU (M11), including length-counter behaviour on power off.
+- Initial wave RAM contents and the post-boot state of a CGB differ from the DMG on hardware; the Cgb model starts with the DMG post-boot APU state and zeroed wave RAM.
+- Any CGB sound difference not exercised by blargg `cgb_sound` (other revisions, the PCM value timing within a sample).
 - Sub-sample duty phase after power-on (rejected in review).
 - Analogue effects beyond the high-pass filter.

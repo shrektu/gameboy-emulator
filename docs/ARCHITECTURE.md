@@ -78,7 +78,7 @@ different target with different profiles. It depends on `gb-core` by path.
   memory size, speed and behaviour of the DMG-only core. `Model` is runtime data: a new console is one `Model` variant
   plus one `ModelSpec` constant.
 - Model differences live in three places: `ModelSpec` (values read at construction: CPU boot registers, whether a zero
-  header checksum clears the carry flags, initial DIV counter, SC value and fast clock, DMA register),
+  header checksum clears the carry flags, initial DIV counter, SC value and fast clock, DMA register, and the `SoundQuirks` flag set of the APU),
   `Model::is_cgb()` (constant false without the feature; the bus asks it before it dispatches a CGB register, and the PPU
   is built with it as `cgb_mode`) and the array sizes `WRAM_BANKS`, `VRAM_BANKS` and `CRAM_BYTES` in `model`. `#[cfg(feature = "cgb")]` appears only on the `Cgb` variant, `CGB_SPEC`, its arm in
   `spec()` and `CGB_CARTRIDGE_MODEL` (which has a `cfg(not)` twin set to `Dmg`); the three size constants use `cfg!(...)`.
@@ -127,6 +127,7 @@ different target with different profiles. It depends on `gb-core` by path.
   when mode 3 ends. A pixel-FIFO renderer can later replace the scanline renderer inside `ppu` without
   touching any other module.
 - The APU catches up on its register accesses, before every frame-sequencer step (the timer's DIV bit-12 falling edge, also on DIV writes), after every CPU step inside `run_frame`/`skip_frame`, and at the end of a frame. Channels are clocked only while NR52 power is on, and the core starts in the DMG post-boot APU state.
+- Sound differences of the Cgb model are two `SoundQuirks` flags in `ModelSpec`, handed to `Apu::new` and checked only on register accesses and on NR52 power off, never in the per-sample path. `length_follows_power`: powering off also clears the length counters and, while the power is off, writes to NRx1 are ignored (the Dmg model keeps the counters and still accepts the writes). `wave_access_window` (off on the Cgb model): without it the CPU reaches the byte channel 3 is playing at any time while the channel is on, and a trigger while playing does not corrupt wave RAM. PCM12 and PCM34 (FF76, FF77, Cgb only, read only; open bus on the Dmg model) return the channel outputs as 4-bit digital levels (channel 1 or 3 in the low nibble, 2 or 4 in the high nibble, 0 for a channel that is off or has its DAC off). blargg `cgb_sound` 01-12 pass on `Model::Cgb`.
 - A halted CPU performs the opcode read every M-cycle, so leaving HALT costs no extra cycle; with IME=1 the
   interrupt dispatch starts right after it (checked by the mooneye `halt_ime0_nointr_timing`,
   `halt_ime1_timing2-GS` and `di_timing-GS` ROMs).

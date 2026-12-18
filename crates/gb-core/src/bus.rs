@@ -48,6 +48,8 @@ const PPU_START: u16 = 0xFF40;
 const DMA_REG: u16 = 0xFF46;
 const PPU_END: u16 = 0xFF4B;
 const REG_VBK: u16 = 0xFF4F;
+const PCM_START: u16 = 0xFF76;
+const PCM_END: u16 = 0xFF77;
 const CGB_PPU_START: u16 = 0xFF68;
 const CGB_PPU_END: u16 = 0xFF6C;
 const HDMA_UNITS_PER_BYTE: u8 = 2;
@@ -89,7 +91,7 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
             timer: Timer::new(spec.timer_counter),
             serial: Serial::new(spec.serial_control, spec.serial_fast_clock),
             ppu: Ppu::new(spec.cgb_mode),
-            apu: Apu::new_dmg(sample_rate),
+            apu: Apu::new(sample_rate, spec.sound),
             dma: Dma::new(spec.dma_register),
             joypad: Joypad::new_dmg(),
             cgb: CgbRegisters::default(),
@@ -291,6 +293,7 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
             REG_VBK => self.ppu.read_vram_bank(),
             REG_HDMA1..=REG_HDMA5 => self.hdma.read(address),
             CGB_PPU_START..=CGB_PPU_END => self.ppu.read_cgb_register(address),
+            PCM_START..=PCM_END => self.apu.peek(address),
             _ => self.cgb.read(address),
         }
     }
@@ -352,6 +355,7 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> Bus for SystemBus<R, S
                 }
             }
             APU_START..=APU_END => self.apu.read(address, self.t_cycles),
+            PCM_START..=PCM_END if self.model.is_cgb() => self.apu.read(address, self.t_cycles),
             _ => self.read_mapped(address),
         }
     }

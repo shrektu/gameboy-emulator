@@ -106,10 +106,14 @@ screenshot ROMs by frame comparison.
 Twelve ROMs `blargg/dmg_sound/rom_singles/01-registers` to `12-wave write while on` (registers, len ctr, trigger,
 sweep, sweep details, overflow on trigger, len sweep period sync, len ctr during power, wave read while on, wave
 trigger while on, regs after power, wave write while on), one test function each in `tests/blargg.rs`
-(`run_blargg_ram_rom`). They do not print over the serial port reliably, so the harness reads the result from
+(`run_blargg_ram_rom`, which calls `assert_blargg_ram_passes(path, model)` with `Model::Dmg`). They do not print over the serial port reliably, so the harness reads the result from
 cartridge RAM: the signature bytes DE B0 61 at 0xA001-0xA003, the status at 0xA000 (0x80 while running, 0x00 =
-passed) and the text from 0xA004 up to a zero byte. A test passes when the signature is present and the status is
-0; the failure message includes the text. The limit is the same 60 s of emulated time.
+passed) and the text from 0xA004 up to a zero byte. A test passes when the signature is present, the status was seen as 0x80 and has since become 0; the failure message includes the text. (Until M11 PR 3 the runner stopped at the first moment the signature was present with status 0, which happens for about 50 T-cycles at start-up before the ROM writes 0x80, so the dmg_sound tests passed without running; the check now waits for the running status first, and all twelve still pass.) The limit is the same 60 s of emulated time.
+
+
+## blargg cgb_sound (M11, PR 3)
+
+Twelve ROMs `blargg/cgb_sound/rom_singles/01-registers` to `12-wave` (the last is the CGB version of wave write while on), one test each in `tests/blargg.rs` (`cgb_sound_01_registers` to `cgb_sound_12_wave`, only with `--features cgb`), run on `Model::Cgb` through the same cartridge-RAM runner (`run_cgb_blargg_ram_rom(path)`, feature-gated, which calls `assert_blargg_ram_passes(path, Model::Cgb)`). Also in `tests/cgb.rs`: `pcm_registers_expose_the_channel_outputs_on_cgb_only` (a program fills wave RAM with 0xFF, starts channel 3 at full level and reads FF76 and FF77: 0x00 and 0x0F on `Model::Cgb`, 0xFF and 0xFF on `Model::Dmg`).
 
 ## Audio tests (M6)
 
