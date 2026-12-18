@@ -27,7 +27,7 @@ shipped. Values in code:
 | --- | --- | --- |
 | CPU registers | A=0x01, F=0xB0, B=0x00, C=0x13, D=0x00, E=0xD8, H=0x01, L=0x4D, SP=0xFFFE, PC=0x0100, IME off | `cpu/mod.rs` |
 | CPU flags | F = 0xB0 when the header checksum byte 0x014D is non-zero, F = 0x80 when it is 0x00; applied in `GameBoy::new` so the CPU stays unaware of cartridges | `machine.rs` |
-| Timer | internal counter 0xABCC (DIV reads 0xAB), TIMA, TMA, TAC = 0 | `timer.rs` |
+| Timer | internal counter 0xABCC (DIV reads 0xAB; 0x2674 on the Cgb model), TIMA, TMA, TAC = 0 | `timer.rs`, `model.rs` |
 | Interrupts | IF = 0xE1, IE = 0x00 | `interrupts.rs` |
 | PPU | LCDC = 0x91, BGP = 0xFC, other registers 0, LY = 0, mode 2 at dot 0, LYC flag set | `ppu/mod.rs` |
 | Serial | SB = 0, SC = 0 | `serial.rs` |

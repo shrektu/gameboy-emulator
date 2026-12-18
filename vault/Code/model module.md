@@ -19,7 +19,7 @@ Say which console the core emulates and hold every value that differs between co
 pub enum Model { Dmg, #[cfg(feature = "cgb")] Cgb }
 pub(crate) struct ModelSpec {
     cgb_mode, boot_af, checksum_zero_clears_carries, boot_bc, boot_de, boot_hl,
-    timer_counter, serial_control, serial_fast_clock, dma_register,
+    monochrome_cart_de, monochrome_cart_hl, timer_counter, serial_control, serial_fast_clock, dma_register,
     sound: SoundQuirks,
 }
 #[derive(Copy, Clone)]
@@ -35,7 +35,8 @@ pub(crate) const CRAM_BYTES: usize; // 1, or 64 with the feature (one colour pal
   (through the `CGB_CARTRIDGE_MODEL: Model` constant, which is `Cgb` with the feature and `Dmg` without; `cfg` attributes are only on it and its twin, the variant, `CGB_SPEC` and its arm in `spec()`, and the two size constants use `cfg!`).
 - Values: Dmg AF 0x01B0, BC 0x0013, DE 0x00D8, HL 0x014D, checksum rule on, DIV counter 0xABCC, SC 0x00 without fast clock, DMA 0xFF.
   Cgb (a CGB running a CGB game, Pan Docs power-up sequence) AF 0x1180, BC 0x0000, DE 0xFF56, HL 0x000D, checksum rule off, DIV counter
-  0xABCC (the DMG value, Pan Docs gives none), SC 0x03 with fast clock, DMA 0x00.
+  0x2674 (the only value for which mooneye `boot_div-cgbABCDE` passes, found by running the ROM; `boot_div-cgb0` would need 0x2880 and is not modelled), SC 0x03 with fast clock, DMA 0x00.
+- `monochrome_cart_de` and `monochrome_cart_hl` are the DE and HL a cartridge without the CGB flag sees: the Dmg values for the Dmg model and DE 0x0008, HL 0x007C for the Cgb model (what a Color shows a monochrome game; mooneye `boot_regs-cgb` passes). `Cpu::new(spec, color_cart)` picks the pair by `CartridgeHeader::supports_cgb`; nothing else of the compatibility mode exists.
 
 - `SoundQuirks` (APU differences as data): Dmg `length_follows_power: false, wave_access_window: true`; Cgb `true, false`. `SystemBus::new` passes `spec.sound` to `Apu::new` ([[apu module]], [[APU]]).
 
@@ -47,5 +48,5 @@ initial values from the spec; the bus holds the `Model` and asks `is_cgb()` befo
 ## Known gaps
 
 - No DMG compatibility mode: a monochrome game forced onto `Model::Cgb` runs in full CGB mode.
-- The CGB initial DIV counter is the DMG value.
+- The CGB PPU and APU start in the DMG state. No other Color power-up value is known from a hardware-verified ROM that does not also need the compatibility mode: the I/O registers `boot_hwio-C` reads (SC 0x7E, KEY1, RP, SVBK, FF74 and OPRI reading 0xFF, BCPS 0xC8, OCPS 0xD0, OCPD 0xFF) are those of a monochrome game on the Color, so they wait for the compatibility mode. A scan of every start line and dot of the PPU (4-dot steps) found no phase for which `vblank_stat_intr-C` passes.
 - Other post-boot I/O values (PPU, APU) are the DMG ones.

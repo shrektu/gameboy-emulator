@@ -18,7 +18,7 @@ timer's frame-sequencer events.
 ## mod.rs
 
 `Apu { ch1, ch2: SquareChannel, ch3: WaveChannel, ch4: NoiseChannel, mixer, nr50, nr51, quirks: SoundQuirks, powered, frame_seq_step,
-last_t_cycle, buffer (512 stereo frames), buffer_len }`. Methods:
+frame_sequencer_lag, deferred_frame_step, last_t_cycle, buffer (512 stereo frames), buffer_len }`. Methods:
 
 - `new(sample_rate, quirks)`: DMG post-boot state (NR50 0x77, NR51 0xF3, powered, channel 1 enabled at volume 0) for both models; `quirks` selects the model differences.
 - `advance_to(now)`: catch-up: for each T-cycle from `last_t_cycle` to `now` it ticks the four channels (only
@@ -26,6 +26,7 @@ last_t_cycle, buffer (512 stereo frames), buffer_len }`. Methods:
   buffer (dropped when the 512-frame buffer is full).
 - `step_frame_sequencer(now)`: first `advance_to(now)`, then, when powered, clocks length (steps 0, 2, 4, 6), the
   sweep (2, 6) or the envelopes (7) and advances `frame_seq_step` modulo 8.
+- `clock_frame_sequencer(now, double_speed)`: the call for a timer edge. In double speed with `frame_sequencer_lag` set it only marks `deferred_frame_step`; otherwise it steps at once. `release_deferred_frame_step(now)` runs the marked step and the bus calls it at the start of the next M-cycle, so the step is one double-speed M-cycle late. `toggle_frame_sequencer_lag()` is called at every switch into double speed; power on clears the lag and the mark ([[CGB speed switch]], AGE `spsw-ch2-lc-delay`).
 - `read(address, now)` and `write(address, value, now)`: advance to `now` first; reads OR in the per-register
   unused-bit masks; writes while powered off reach only wave RAM, NR52 and the NRx1 length registers (only wave RAM and NR52 when `quirks.length_follows_power`). `peek` also answers PCM12 and PCM34 (FF76, FF77) with `pcm_byte(low, high)` from the channels' `output()`; the bus routes them only on the Cgb model.
 - `take_samples()`: returns and clears the buffered frames.
@@ -36,8 +37,8 @@ last_t_cycle, buffer (512 stereo frames), buffer_len }`. Methods:
 The APU is not ticked per M-cycle. `advance_to(now)` is called on APU register access, before each
 frame-sequencer step, after every CPU step inside `run_frame` and `skip_frame` (`bus.advance_apu`), and at the
 end of a frame ([[machine module]], [[bus module]]). The timer reports the DIV bit-12 falling edge as
-`TimerEvents.div_apu` and the bus calls `step_frame_sequencer` with the current T-cycle count; a DIV write that
-causes the edge does the same ([[timer module]]).
+`TimerEvents.div_apu` and the bus calls `clock_frame_sequencer(now, double_speed)` (after `release_deferred_frame_step` at the start of the M-cycle), which steps at once or defers by one M-cycle; a DIV write that
+causes the edge does the same, and the two counter clears of a speed switch call `step_frame_sequencer` directly ([[timer module]]).
 
 ## Debug read (M9)
 

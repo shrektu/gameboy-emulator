@@ -4,6 +4,8 @@ const TAC_UNUSED_BITS: u8 = 0xF8;
 const TAC_ENABLE_BIT: u8 = 0x04;
 const TAC_FREQ_MASK: u8 = 0x03;
 
+const HIGH_COUNTER_BITS: u16 = 0xFE00;
+const LOW_COUNTER_BITS: u16 = 0x01FF;
 const BIT_9: u16 = 1 << 9;
 const BIT_3: u16 = 1 << 3;
 const BIT_5: u16 = 1 << 5;
@@ -66,11 +68,24 @@ impl Timer {
     }
 
     pub(crate) fn write_div(&mut self) -> bool {
+        self.clear_counter_bits(u16::MAX)
+    }
+
+    pub(crate) fn clear_high_counter_bits(&mut self) -> bool {
+        self.clear_counter_bits(HIGH_COUNTER_BITS)
+    }
+
+    pub(crate) fn clear_low_counter_bits(&mut self) {
+        self.counter &= LOW_COUNTER_BITS;
+        self.clear_counter_bits(LOW_COUNTER_BITS);
+    }
+
+    fn clear_counter_bits(&mut self, cleared: u16) -> bool {
         let prev = self.timer_signal();
         let prev_div_apu = self.div_apu_signal();
-        self.counter = 0;
+        self.counter &= !cleared;
         self.increment_on_falling_edge(prev);
-        prev_div_apu
+        prev_div_apu && !self.div_apu_signal()
     }
 
     fn div_apu_signal(&self) -> bool {

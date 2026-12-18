@@ -16,7 +16,7 @@ Part of [[Home]]. Reference for DIV, TIMA, TMA and TAC as modelled. Code: [[time
 | 0xFF06 | TMA | Reload value; a write stores the value, and in the reload cycle it also lands in TIMA |
 | 0xFF07 | TAC | Bit 2 enable, bits 1-0 frequency select; reads with unused bits 3-7 set (`| 0xF8`) |
 
-Post-boot: internal counter 0xABCC (DIV reads 0xAB), TIMA = TMA = TAC = 0 ([[ADR-0007 Post-boot state instead of a boot ROM]]).
+Post-boot: internal counter 0xABCC (DIV reads 0xAB) on the DMG, 0x2674 (DIV reads 0x26) on the Color (mooneye `boot_div-cgbABCDE`), TIMA = TMA = TAC = 0 ([[ADR-0007 Post-boot state instead of a boot ROM]]). A CGB speed switch clears the counter in two steps ([[CGB speed switch]]).
 
 ## The counter and the falling-edge rule
 

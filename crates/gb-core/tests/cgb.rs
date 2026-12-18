@@ -23,6 +23,7 @@ const LD_B_B: u8 = 0x40;
 const MAX_AGE_T_CYCLES: u64 = 10 * common::T_CYCLES_PER_SECOND;
 const WARMUP_FRAMES: usize = 3;
 const DIV_MEASURED_FRAMES: usize = 3;
+const SWITCH_FRAMES: usize = 2;
 const HEADER_TUNING_ADDR: usize = 0x014C;
 const HEADER_CHECKSUM_ADDR: usize = 0x014D;
 const KEY1_ADDR: u16 = 0xFF4D;
@@ -242,12 +243,14 @@ fn speed_switch_during_drawing_keeps_every_line_and_stops_once() {
     };
     let mut stop_calls = 0;
 
-    let outcome = gb.run_until(&mut video, &mut NullAudio, |state| {
-        stop_calls += usize::from(state.pc == after_stop);
-        false
-    });
+    for _ in 0..SWITCH_FRAMES {
+        let outcome = gb.run_until(&mut video, &mut NullAudio, |state| {
+            stop_calls += usize::from(state.pc == after_stop);
+            false
+        });
+        assert!(outcome.frame_finished);
+    }
 
-    assert!(outcome.frame_finished);
     assert!(video.seen.iter().all(|&seen| seen));
     assert_eq!(stop_calls, 1);
 }
@@ -322,10 +325,18 @@ fn blargg_mem_timing_passes_on_cgb() {
 }
 
 #[test]
-fn age_speed_switch_div_passes() {
-    assert!(age_rom_passes(
-        "age-test-roms/speed-switch/spsw-div-cgbBCE.gb"
-    ));
+fn age_speed_switch_roms_pass() {
+    for rom in [
+        "spsw-div-cgbBCE",
+        "spsw-tima-cgbBC",
+        "spsw-stop-prefetch-cgbBCE",
+        "spsw-ch2-lc-delay-cgbBCE",
+    ] {
+        assert!(
+            age_rom_passes(&format!("age-test-roms/speed-switch/{rom}.gb")),
+            "{rom}"
+        );
+    }
 }
 
 #[test]
@@ -333,6 +344,16 @@ fn mooneye_rapid_toggle_passes_on_cgb() {
     assert!(age_rom_passes(
         "mooneye-test-suite/acceptance/timer/rapid_toggle.gb"
     ));
+}
+
+#[test]
+fn mooneye_cgb_boot_state_passes() {
+    for rom in ["boot_div-cgbABCDE", "boot_regs-cgb"] {
+        assert!(
+            age_rom_passes(&format!("mooneye-test-suite/misc/{rom}.gb")),
+            "{rom}"
+        );
+    }
 }
 
 const ACID_MAX_FRAMES: usize = 600;
@@ -390,10 +411,11 @@ fn mealybug_hdma_during_halt_passes() {
 const HDMA_NOPS: usize = 200;
 const HDMA_SEARCH_T_CYCLES: u64 = 2 * FRAME_T_CYCLES as u64;
 const HDMA_BLOCK_BYTES: u16 = 16;
+const HDMA_SOURCE: u16 = 0x0150;
 const VRAM_START: u16 = 0x8000;
 
-fn hdma_machine() -> GameBoy<Vec<u8>, Vec<u8>> {
-    let program = Program::default()
+fn hdma_program() -> Program {
+    Program::default()
         .ld_a(0x01)
         .store_io(0x51)
         .ld_a(0x50)
@@ -404,7 +426,16 @@ fn hdma_machine() -> GameBoy<Vec<u8>, Vec<u8>> {
         .store_io(0x54)
         .ld_a(0x80)
         .store_io(0x55)
-        .raw(&[0x00; HDMA_NOPS]);
+}
+
+fn hdma_block(gb: &GameBoy<Vec<u8>, Vec<u8>>, start: u16) -> Vec<u8> {
+    (0..HDMA_BLOCK_BYTES)
+        .map(|offset| gb.peek(start + offset))
+        .collect()
+}
+
+fn hdma_machine() -> GameBoy<Vec<u8>, Vec<u8>> {
+    let program = hdma_program().raw(&[0x00; HDMA_NOPS]);
     common::game_boy_with_model(program.rom(), Model::Cgb)
 }
 
@@ -434,13 +465,55 @@ fn run_until_stops_once_after_an_hdma_block_is_copied() {
     let mut gb = hdma_machine();
     let outcome = gb.run_until(&mut NullVideo, &mut NullAudio, |state| state.pc == target);
     assert!(outcome.stopped);
-    let copied: Vec<u8> = (0..HDMA_BLOCK_BYTES)
-        .map(|offset| gb.peek(VRAM_START + offset))
-        .collect();
-    let source: Vec<u8> = (0..HDMA_BLOCK_BYTES)
-        .map(|offset| gb.peek(0x0150 + offset))
-        .collect();
-    assert_eq!(copied, source);
+    assert_eq!(hdma_block(&gb, VRAM_START), hdma_block(&gb, HDMA_SOURCE));
+}
+
+const STAT_ADDR: u16 = 0xFF41;
+const STAT_MODE_MASK: u8 = 0x03;
+const HDMA_STATUS_ADDR: u16 = 0xFF55;
+const HDMA_FINISHED: u8 = 0xFF;
+const SWITCH_NOP_RANGE: std::ops::Range<usize> = 20..45;
+
+fn hdma_switch_machine(nops_before_stop: usize) -> GameBoy<Vec<u8>, Vec<u8>> {
+    let program = hdma_program()
+        .ld_a(1)
+        .store_io(0x4D)
+        .raw(&vec![0x00; nops_before_stop])
+        .raw(&[0x10, 0x00])
+        .raw(&[0x00; HDMA_NOPS]);
+    common::game_boy_with_model(program.rom(), Model::Cgb)
+}
+
+#[test]
+fn hblank_dma_copies_inside_hblank_around_a_speed_switch() {
+    for nops in SWITCH_NOP_RANGE {
+        let mut gb = hdma_switch_machine(nops);
+        let mut elapsed: u64 = 0;
+        while gb.peek(VRAM_START) == 0 {
+            assert!(
+                elapsed < HDMA_SEARCH_T_CYCLES,
+                "no HDMA copy within the search limit ({nops} nops)"
+            );
+            elapsed += u64::from(gb.step());
+        }
+        assert_eq!(
+            gb.peek(STAT_ADDR) & STAT_MODE_MASK,
+            0,
+            "copy outside HBlank ({nops} nops)"
+        );
+        while gb.peek(HDMA_STATUS_ADDR) != HDMA_FINISHED {
+            assert!(
+                elapsed < HDMA_SEARCH_T_CYCLES,
+                "block unfinished ({nops} nops)"
+            );
+            elapsed += u64::from(gb.step());
+        }
+        assert_eq!(
+            hdma_block(&gb, VRAM_START),
+            hdma_block(&gb, HDMA_SOURCE),
+            "{nops} nops"
+        );
+    }
 }
 
 const PCM12_REG: u8 = 0x76;

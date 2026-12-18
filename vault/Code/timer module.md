@@ -21,7 +21,7 @@ pub(crate) struct Timer {
 }
 ```
 
-Methods: `new(counter)` (initial counter from `ModelSpec`, 0xABCC for both models), `set_double_speed(bool)`, `tick() -> TimerEvents`, `read_div`, `write_div() -> bool`, `read_tima`,
+Methods: `new(counter)` (initial counter from `ModelSpec`: 0xABCC for the Dmg model, 0x2674 for the Cgb model), `set_double_speed(bool)`, `tick() -> TimerEvents`, `read_div`, `write_div() -> bool`, `clear_high_counter_bits() -> bool` and `clear_low_counter_bits()` (the two steps of the speed-switch reset: bits 9 to 15, then bits 0 to 8, which first drops any carry the one M-cycle between them put into the upper bits; the first returns whether the frame sequencer bit fell, the second cannot make it fall; they share the private `clear_counter_bits(mask)`, which is also what `write_div` uses with every bit), `read_tima`,
 `write_tima`, `read_tma`, `write_tma`, `read_tac` (OR 0xF8), `write_tac` (mask 0x07), private `timer_signal`,
 `increment_on_falling_edge(prev_signal)` and `increment_tima`.
 

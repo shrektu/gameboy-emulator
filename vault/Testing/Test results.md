@@ -35,6 +35,7 @@ vault. M1, M2 and M3 are merged (PR #1, #2, #3).
 | rtc3test basic, range, sub-second writes | Pass | 3 of 3 screens (new in M7) |
 | `advance_rtc` API test | Pass | `tests/rtc.rs` (new in M7) |
 | mooneye `boot_div-*`, `boot_hwio-*`, `boot_regs` for dmg0, mgb, sgb | Not targeted | APU register reads (M6) or other models; the core models the DMG ABC post-boot state |
+| mooneye `boot_div-cgbABCDE`, `boot_regs-cgb` | Pass | on `Model::Cgb`, since the known-gaps fix after M11 PR 4 ([[Test suites]]) |
 | blargg dmg_sound | Pass | 12 of 12 (`01-registers` to `12-wave write while on`) through the cartridge-RAM result runner (new in M6) |
 | audio tests (`tests/audio.rs`) | Pass | silence exactly zero, about 803 samples per frame at 48 kHz, DAC decay (new in M6) |
 | blargg cgb_sound | Pass | 12 of 12 on `Model::Cgb` (M11 PR 3); five of them (08, 09, 10, 11, 12) failed on the DMG behaviour before the CGB differences were added |
@@ -126,9 +127,37 @@ Not checked:
 - A real gamepad and the left stick were not tried.
 - Browsers other than Chromium were not reported as checked.
 
+## M11 (known-gaps fix after PR 4)
+
+On `bugfix/m11-known-gaps` (2026-12-18, from master `fd7065a`, PR 4 being merged as PR #15): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo clippy -p gb-core --all-targets -- -D warnings` (with and without `--features cgb`), `cargo test --workspace --no-fail-fast`, `cargo test -p gb-core` (with and without the feature) pass; `gb-core` builds for the three cross targets with and without the feature.
+
+AGE speed-switch ROMs on `Model::Cgb` (before / after the pause was rebuilt, [[CGB speed switch]]):
+
+| ROM | Before | After | Remark |
+| --- | --- | --- | --- |
+| `spsw-div-cgbBCE` | Pass | Pass | |
+| `spsw-tima-cgbBC` | Fail | Pass | the timer runs during the pause; reset edges in two steps |
+| `spsw-tima-cgbE` | Fail | Fail by design | CGB E delays the 65 and 16 KHz reset edges by one M-cycle; the model is CGB C |
+| `spsw-stop-prefetch-cgbBCE` | Fail | Pass | the second byte is read before the pause; TIMA is 0x80 after it |
+| `spsw-ch2-lc-delay-cgbBCE` | Fail | Pass | the APU runs during the pause; the frame sequencer lag bit |
+| `spsw-mode0-cgbBCE` | Fail | Fail | the STAT mode-0 edge in normal speed (before any switch) and a CPU to LCD phase after switches; section 3 of 5 LY reads is one M-cycle off |
+
+Mooneye boot ROMs on `Model::Cgb` (all are monochrome-header ROMs):
+
+| ROM | Before | After | Remark |
+| --- | --- | --- | --- |
+| `boot_div-cgbABCDE` | Fail | Pass | DIV counter 0x2674 |
+| `boot_div-cgb0` | Fail | Fail | needs 0x2880 (another revision) |
+| `boot_regs-cgb` | Fail | Pass | DE 0x0008 and HL 0x007C for a cartridge without the CGB flag |
+| `boot_hwio-C` | Fail | Fail | nine registers differ, all in the compatibility-mode form: SC 0x7E (we read 0x7F), KEY1, RP, FF70 and FF74 read 0xFF, BCPS 0xC8, OCPS 0xD0, OCPD 0xFF, OPRI 0xFF |
+| `unused_hwio-C` | Fail | Fail | same compatibility-mode cause, not analysed per bit |
+| `ppu/vblank_stat_intr-C` | Fail | Fail | no start line and dot of the PPU (scanned in 4-dot steps) makes it pass |
+
+Mealybug `dma/hdma_timing-C` was run again with the new counter: unchanged (it needs a different LCD start phase, not boot data), still not in the suite. The flaky `breakpoint_after_halt_stops_once` was reproduced with a 300 ms sleep between starting the emulator and attaching the debugger (it failed with the 10 s timeout every time), then fixed in the test: the ROM polls the joypad and the test presses A after the attach is visible in the snapshot. With the same sleep it passes; 400 consecutive runs under six busy loops (60 s) passed. `speed_switch_during_drawing_keeps_every_line_and_stops_once` hard-coded the old pause (the frame ended inside the new, longer pause) and now runs two frames.
+
 ## M11 (the Color in the debugger, PR 4 of 4)
 
-On `feature/m11-cgb-debugger` (2026-12-18, not merged): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo clippy -p gb-core --all-targets -- -D warnings` (with and without `--features cgb`), `cargo test --workspace`, `cargo test -p gb-core` and `cargo test -p gb-core --features cgb` pass; `gb-core` builds for the three cross targets with and without the feature. New tests: `video_debug_api_reads_both_vram_banks_and_the_palette_ram` (`tests/cgb.rs`), `video_debug_api_on_dmg_reads_bank_zero_and_empty_palette_ram` (`tests/debug_api.rs`, runs with and without the feature) and in `graphics/tests.rs` `color_background_and_window_match_the_rendered_frame`, `color_sprites_match_the_rendered_frame` and `cgb_acid2_tiles_show_bank_one_and_the_stable_rows_agree`. The viewer pictures of the synthetic Color scenes equal the rendered frame pixel for pixel; on `cgb-acid2` rows 7 to 39 agree and the rest differs because the ROM changes registers in the middle of the frame. `breakpoint_after_halt_stops_once` timed out once under load in `cargo test --workspace` and passed when run alone.
+On `feature/m11-cgb-debugger` (2026-12-18, merged as PR #15, merge `fd7065a`): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo clippy -p gb-core --all-targets -- -D warnings` (with and without `--features cgb`), `cargo test --workspace`, `cargo test -p gb-core` and `cargo test -p gb-core --features cgb` pass; `gb-core` builds for the three cross targets with and without the feature. New tests: `video_debug_api_reads_both_vram_banks_and_the_palette_ram` (`tests/cgb.rs`), `video_debug_api_on_dmg_reads_bank_zero_and_empty_palette_ram` (`tests/debug_api.rs`, runs with and without the feature) and in `graphics/tests.rs` `color_background_and_window_match_the_rendered_frame`, `color_sprites_match_the_rendered_frame` and `cgb_acid2_tiles_show_bank_one_and_the_stable_rows_agree`. The viewer pictures of the synthetic Color scenes equal the rendered frame pixel for pixel; on `cgb-acid2` rows 7 to 39 agree and the rest differs because the ROM changes registers in the middle of the frame. `breakpoint_after_halt_stops_once` timed out once under load in `cargo test --workspace` and passed when run alone.
 
 ## M11 (CGB machine base, PR 1 of 4)
 
@@ -160,7 +189,7 @@ emulated time (derived: 53.48 / 60).
 
 ## Known failing behaviour (not caught by any test)
 
-- CGB (M11, PR 1): five of the six AGE speed-switch ROMs fail (`spsw-ch2-lc-delay-cgbBCE`, `spsw-mode0-cgbBCE`, `spsw-stop-prefetch-cgbBCE`, `spsw-tima-cgbBC`, `spsw-tima-cgbE`); not investigated.
+- CGB: two of the six AGE speed-switch ROMs fail: `spsw-tima-cgbE` (the model is CGB C) and `spsw-mode0-cgbBCE` (the STAT mode-0 phase in normal speed and after a switch). The mooneye `boot_hwio-C`, `unused_hwio-C`, `boot_div-cgb0` and `vblank_stat_intr-C` fail, the first two for want of the compatibility mode. Mealybug `hdma_timing-C` fails.
 Behaviour that no test covers (the dispatch and timer paths are now checked by mooneye ROMs, see above):
 
 - Dispatch with the HALT bug armed (the vectors report no pending interrupts; no mooneye ROM is known to cover it).
@@ -186,4 +215,5 @@ works as a whole, see [[Development]]).
 - 2026-12-17: M8 added three `gb-web` tests and the `gb-host` tests; all pass. The page was checked with a headless browser script only.
 - 2026-12-18: M11 PR 2 added `cgb-acid2` and six DMA and palette ROMs to `tests/cgb.rs`; all pass except mealybug `hdma_timing-C`, which was tried and is not in the suite.
 - 2026-12-18: M11 PR 3 added blargg `cgb_sound` 01-12 and the PCM test; all pass; the cartridge-RAM runner was fixed to wait for the running status.
+- 2026-12-18: the known-gaps fix after M11 PR 4 rebuilt the speed-switch pause: four of six AGE ROMs pass, plus mooneye `boot_div-cgbABCDE` and `boot_regs-cgb`; the flaky debugger test was fixed.
 - 2026-12-17: M11 PR 1 added `tests/model.rs`, `tests/cgb.rs` and the CGB runs of the DMG-forced suites; all pass with and without the feature.

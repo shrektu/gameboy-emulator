@@ -91,6 +91,8 @@ pub(crate) struct Apu {
     quirks: SoundQuirks,
     powered: bool,
     frame_seq_step: u8,
+    frame_sequencer_lag: bool,
+    deferred_frame_step: bool,
     last_t_cycle: u64,
     buffer: [[i16; 2]; AUDIO_BUFFER_SIZE],
     buffer_len: usize,
@@ -109,6 +111,8 @@ impl Apu {
             quirks,
             powered: true,
             frame_seq_step: 0,
+            frame_sequencer_lag: false,
+            deferred_frame_step: false,
             last_t_cycle: 0,
             buffer: [[0; 2]; AUDIO_BUFFER_SIZE],
             buffer_len: 0,
@@ -297,6 +301,26 @@ impl Apu {
         } else if !self.powered && new_power {
             self.powered = true;
             self.frame_seq_step = 0;
+            self.frame_sequencer_lag = false;
+            self.deferred_frame_step = false;
+        }
+    }
+
+    pub(crate) fn toggle_frame_sequencer_lag(&mut self) {
+        self.frame_sequencer_lag = !self.frame_sequencer_lag;
+    }
+
+    pub(crate) fn clock_frame_sequencer(&mut self, now: u64, double_speed: bool) {
+        if double_speed && self.frame_sequencer_lag {
+            self.deferred_frame_step = true;
+        } else {
+            self.step_frame_sequencer(now);
+        }
+    }
+
+    pub(crate) fn release_deferred_frame_step(&mut self, now: u64) {
+        if core::mem::take(&mut self.deferred_frame_step) {
+            self.step_frame_sequencer(now);
         }
     }
 }
