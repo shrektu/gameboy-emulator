@@ -22,4 +22,4 @@ pub use cartridge::{CartridgeError, CartridgeHeader, RTC_REGISTER_COUNT, RtcStat
 pub use debug::{CpuMode, CpuSnapshot, RunOutcome};
 pub use joypad::Buttons;
 pub use machine::GameBoy;
-pub use model::Model;
+pub use model::{Model, PALETTE_RAM_BYTES};

@@ -26,6 +26,9 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
     pub fn run_until<V: VideoSink, A: AudioSink, F: FnMut(CpuSnapshot) -> bool>(&mut self, video: &mut V, audio: &mut A, stop: F) -> RunOutcome;
     pub fn cpu_state(&self) -> CpuSnapshot;
     pub fn peek(&self, address: u16) -> u8;
+    pub fn vram_byte(&self, bank: u8, offset: u16) -> u8;
+    pub fn background_palette_ram(&self) -> [u8; PALETTE_RAM_BYTES];
+    pub fn object_palette_ram(&self) -> [u8; PALETTE_RAM_BYTES];
     pub fn take_serial_output(&mut self) -> Option<u8>;
     pub fn cartridge_ram(&self) -> &[u8];
     pub fn set_buttons(&mut self, pressed: Buttons);
@@ -74,6 +77,7 @@ Types in `src/debug.rs`, re-exported from the crate root: `CpuSnapshot { af, bc,
 
 - `cpu_state()` returns the registers, `ime` and the mode ([[cpu module]]).
 - `peek(address)` reads the memory map with no side effects: no time passes and no register changes ([[bus module]]).
+- `vram_byte(bank, offset)` (M11, PR 4) reads one byte of an 8 KiB VRAM bank whatever VBK selects (0xFF for an offset beyond 0x1FFF); `background_palette_ram()` and `object_palette_ram()` return the 64 bytes behind BCPD and OCPD. All three are read only, ignore the PPU blocking and exist for the debugger's snapshot ([[gb-desktop debugger overview]]). On the Dmg model and without the `cgb` feature bank 1 reads as bank 0 and the palette RAM is all zero. `PALETTE_RAM_BYTES` (64) is exported from the crate root.
 - `run_until(video, audio, stop)` shares `run_frame_inner` with `run_frame` and `skip_frame`. After every CPU step,
   including the idle steps of a halted CPU, it calls `stop(CpuSnapshot)`, so the callback checks `mode` itself. It
   returns when the callback says stop (`stopped`) or the frame ends (`frame_finished`); `cycles` counts the T-cycles

@@ -1,5 +1,6 @@
 mod common;
 
+use gb_core::PALETTE_RAM_BYTES;
 use gb_core::audio::{AudioSink, NullAudio};
 use gb_core::video::{Pixel, SCREEN_WIDTH, VideoSink};
 
@@ -23,6 +24,8 @@ const LD_A_IMM: u8 = 0x3E;
 const LD_ADDR_A: u8 = 0xEA;
 const LDH_ADDR_A: u8 = 0xE0;
 const HALT: u8 = 0x76;
+const VRAM_BANK_LEN: u16 = 0x2000;
+const OPEN_BUS: u8 = 0xFF;
 
 struct AudioCapture {
     samples: Vec<[i16; 2]>,
@@ -146,4 +149,16 @@ fn run_until_stops_at_expected_pc() {
     });
     assert!(outcome.stopped);
     assert_eq!(gb.cpu_state().pc, EXPECTED_STOP_PC);
+}
+
+#[test]
+fn video_debug_api_on_dmg_reads_bank_zero_and_empty_palette_ram() {
+    let mut gb = common::game_boy(tiny_rom());
+    gb.run_frame(&mut NoopVideo, &mut NullAudio);
+
+    assert_eq!(gb.vram_byte(0, 0), VRAM_VAL);
+    assert_eq!(gb.vram_byte(1, 0), VRAM_VAL);
+    assert_eq!(gb.vram_byte(0, VRAM_BANK_LEN), OPEN_BUS);
+    assert_eq!(gb.background_palette_ram(), [0; PALETTE_RAM_BYTES]);
+    assert_eq!(gb.object_palette_ram(), [0; PALETTE_RAM_BYTES]);
 }

@@ -11,6 +11,7 @@ pub(super) const SPRITE_SHORT_HEIGHT: usize = 8;
 pub(super) const SPRITE_TALL_HEIGHT: usize = 16;
 pub(super) const PLAIN_PALETTE: u8 = 0xE4;
 pub(super) const RGBA_BYTES: usize = 4;
+pub(super) const COLORS_PER_PALETTE: usize = 4;
 
 pub(super) const TILE_BYTES: usize = 16;
 const TILE_ROW_BYTES: usize = 2;
@@ -43,6 +44,8 @@ const LCDC_BG_MAP: u8 = 0x08;
 const LCDC_TILE_DATA: u8 = 0x10;
 const LCDC_WINDOW_ENABLE: u8 = 0x20;
 const LCDC_WINDOW_MAP: u8 = 0x40;
+
+pub(super) type Colors = [[u8; RGBA_BYTES]; COLORS_PER_PALETTE];
 
 pub(super) struct RgbaImage {
     pub(super) width: usize,
@@ -107,6 +110,7 @@ pub(super) struct Registers {
     pub(super) obp1: u8,
     pub(super) wy: u8,
     pub(super) wx: u8,
+    pub(super) color: bool,
 }
 
 pub(super) fn read(memory: &[u8], addr: usize) -> u8 {
@@ -124,7 +128,12 @@ impl Registers {
             obp1: read(memory, REG_OBP1),
             wy: read(memory, REG_WY),
             wx: read(memory, REG_WX),
+            color: false,
         }
+    }
+
+    pub(super) fn with_color(self, color: bool) -> Self {
+        Self { color, ..self }
     }
 
     fn flag(&self, bit: u8) -> bool {
@@ -163,7 +172,7 @@ pub(super) struct LayerInfo {
 }
 
 pub(super) fn layer_info(regs: &Registers, layer: Layer) -> LayerInfo {
-    let background_on = regs.flag(LCDC_BG_ENABLE);
+    let background_on = regs.color || regs.flag(LCDC_BG_ENABLE);
     let (map_bit, enabled) = match layer {
         Layer::Background => (LCDC_BG_MAP, background_on),
         Layer::Window => (
@@ -238,46 +247,81 @@ fn window_region(regs: &Registers) -> Option<Region> {
     })
 }
 
-pub(super) fn shade_rgba(palette: u8, color: u8) -> [u8; RGBA_BYTES] {
+fn shade_rgba(palette: u8, color: u8) -> [u8; RGBA_BYTES] {
     let shade = (palette >> (color * PALETTE_BITS)) & PALETTE_MASK;
     to_rgba8888(DMG_SHADES[usize::from(shade)])
 }
 
-pub(super) fn tile_color(memory: &[u8], tile_addr: usize, row: usize, col: usize) -> u8 {
-    let offset = tile_addr + row * TILE_ROW_BYTES;
-    let low = read(memory, offset);
-    let high = read(memory, offset + 1);
+pub(super) fn shade_colors(palette: u8) -> Colors {
+    std::array::from_fn(|color| shade_rgba(palette, u8::try_from(color).unwrap_or(0)))
+}
+
+pub(super) fn vram(memory: &[u8]) -> &[u8] {
+    memory.get(TILE_DATA_BASE..).unwrap_or_default()
+}
+
+pub(super) fn vram_offset(address: u16) -> usize {
+    usize::from(address).saturating_sub(TILE_DATA_BASE)
+}
+
+pub(super) fn tile_color(data: &[u8], tile_offset: usize, row: usize, col: usize) -> u8 {
+    let offset = tile_offset + row * TILE_ROW_BYTES;
+    let low = read(data, offset);
+    let high = read(data, offset + 1);
     let bit = TILE_PIXELS - 1 - col;
     (((high >> bit) & 1) << 1) | ((low >> bit) & 1)
 }
 
-fn draw_tile(
-    image: &mut RgbaImage,
-    (left, top): (usize, usize),
-    memory: &[u8],
-    tile_addr: usize,
-    palette: u8,
-) {
+#[derive(Clone, Copy, Default)]
+pub(super) struct Flip {
+    pub(super) x: bool,
+    pub(super) y: bool,
+}
+
+pub(super) fn mirror(index: usize, size: usize, flip: bool) -> usize {
+    if flip { size - 1 - index } else { index }
+}
+
+pub(super) struct TileRef<'a> {
+    pub(super) data: &'a [u8],
+    pub(super) offset: usize,
+    pub(super) flip: Flip,
+}
+
+fn draw_tile(image: &mut RgbaImage, (left, top): (usize, usize), tile: &TileRef, colors: &Colors) {
     for row in 0..TILE_PIXELS {
+        let source_row = mirror(row, TILE_PIXELS, tile.flip.y);
         for col in 0..TILE_PIXELS {
-            let color = tile_color(memory, tile_addr, row, col);
-            image.put(left + col, top + row, shade_rgba(palette, color));
+            let source_col = mirror(col, TILE_PIXELS, tile.flip.x);
+            let color = tile_color(tile.data, tile.offset, source_row, source_col);
+            image.put(left + col, top + row, colors[usize::from(color)]);
         }
     }
 }
 
-pub(super) fn tiles_image(memory: &[u8], palette: u8) -> RgbaImage {
+pub(super) fn tile_sheet(banks: &[&[u8]], colors: &Colors) -> RgbaImage {
     let rows = TILE_COUNT / TILES_PER_ROW;
-    let mut image = RgbaImage::new(TILES_PER_ROW * TILE_PIXELS, rows * TILE_PIXELS);
-    for index in 0..TILE_COUNT {
-        let origin = (
-            (index % TILES_PER_ROW) * TILE_PIXELS,
-            (index / TILES_PER_ROW) * TILE_PIXELS,
-        );
-        let tile_addr = TILE_DATA_BASE + index * TILE_BYTES;
-        draw_tile(&mut image, origin, memory, tile_addr, palette);
+    let columns = banks.len() * TILES_PER_ROW;
+    let mut image = RgbaImage::new(columns * TILE_PIXELS, rows * TILE_PIXELS);
+    for (bank, data) in banks.iter().enumerate() {
+        for index in 0..TILE_COUNT {
+            let origin = (
+                (bank * TILES_PER_ROW + index % TILES_PER_ROW) * TILE_PIXELS,
+                (index / TILES_PER_ROW) * TILE_PIXELS,
+            );
+            let tile = TileRef {
+                data,
+                offset: index * TILE_BYTES,
+                flip: Flip::default(),
+            };
+            draw_tile(&mut image, origin, &tile, colors);
+        }
     }
     image
+}
+
+pub(super) fn tiles_image(memory: &[u8], palette: u8) -> RgbaImage {
+    tile_sheet(&[vram(memory)], &shade_colors(palette))
 }
 
 pub(super) struct TileInfo {
@@ -314,15 +358,15 @@ pub(super) struct CellInfo {
     pub(super) tile_address: u16,
 }
 
-pub(super) fn cell_info(
-    memory: &[u8],
+pub(super) fn map_cell(
+    map: &[u8],
     regs: &Registers,
     layer: Layer,
     (column, row): (usize, usize),
 ) -> CellInfo {
     let info = layer_info(regs, layer);
     let map_addr = usize::from(info.map_base) + (row % MAP_CELLS) * MAP_CELLS + column % MAP_CELLS;
-    let tile_id = read(memory, map_addr);
+    let tile_id = read(map, map_addr - TILE_DATA_BASE);
     CellInfo {
         map_address: u16::try_from(map_addr).unwrap_or(u16::MAX),
         tile_id,
@@ -330,15 +374,39 @@ pub(super) fn cell_info(
     }
 }
 
-pub(super) fn layer_image(memory: &[u8], regs: &Registers, layer: Layer) -> RgbaImage {
+pub(super) fn cell_info(
+    memory: &[u8],
+    regs: &Registers,
+    layer: Layer,
+    cell: (usize, usize),
+) -> CellInfo {
+    map_cell(vram(memory), regs, layer, cell)
+}
+
+pub(super) fn map_image<'a>(
+    tile_at: impl Fn((usize, usize)) -> (TileRef<'a>, &'a Colors),
+) -> RgbaImage {
     let mut image = RgbaImage::new(MAP_PIXELS, MAP_PIXELS);
     for cell_y in 0..MAP_CELLS {
         for cell_x in 0..MAP_CELLS {
-            let cell = cell_info(memory, regs, layer, (cell_x, cell_y));
+            let (tile, colors) = tile_at((cell_x, cell_y));
             let origin = (cell_x * TILE_PIXELS, cell_y * TILE_PIXELS);
-            let tile_addr = usize::from(cell.tile_address);
-            draw_tile(&mut image, origin, memory, tile_addr, regs.bgp);
+            draw_tile(&mut image, origin, &tile, colors);
         }
     }
     image
+}
+
+pub(super) fn layer_image(memory: &[u8], regs: &Registers, layer: Layer) -> RgbaImage {
+    let tiles = vram(memory);
+    let colors = &shade_colors(regs.bgp);
+    map_image(move |cell| {
+        let cell = map_cell(tiles, regs, layer, cell);
+        let tile = TileRef {
+            data: tiles,
+            offset: vram_offset(cell.tile_address),
+            flip: Flip::default(),
+        };
+        (tile, colors)
+    })
 }

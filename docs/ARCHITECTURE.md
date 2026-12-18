@@ -69,7 +69,7 @@ different target with different profiles. It depends on `gb-core` by path.
   `stop(CpuSnapshot)` after every CPU step, including the idle steps of a halted CPU, so the callback checks `mode`
   itself. It returns when the callback says stop (`stopped`) or the frame ends (`frame_finished`), with the cycles run
   in this call. A later call continues the same frame; `frame_cycles` carries the length of an unfinished frame while
-  the LCD is off, so stopping does not change emulation.
+  the LCD is off, so stopping does not change emulation. Three more read-only calls show what `peek` cannot: `vram_byte(bank, offset)` reads one byte of an 8 KiB VRAM bank whatever VBK selects (offset 0 to 0x1FFF, 0xFF beyond), and `background_palette_ram()` and `object_palette_ram()` return the 64 bytes behind BCPD and OCPD (`PALETTE_RAM_BYTES`). They change nothing and ignore the PPU blocking. On the Dmg model, and without the `cgb` feature, bank 1 reads as bank 0 and the palette RAM is all zero.
 - Cartridge clock: `rtc() -> Option<RtcState>`, `set_rtc(RtcState)` and `advance_rtc(seconds)`; `RtcState` holds the current and latched registers and the sub-second counter (`registers` / `from_registers` convert to the five RTC registers). The clock runs on emulated time: the bus ticks the cartridge every M-cycle and the RTC counts 32 768 Hz (one step per 128 T-cycles). Wall-clock time that passes while the emulator is not running (closed, paused) is the host's job via `advance_rtc`; the core never reads a clock.
 
 ### Console models
@@ -207,20 +207,20 @@ The debugger (`apps/gb-desktop/src/debugger/`) is split by who runs the code:
   `code_view.rs` and `memory_view.rs`. The window sends the whole breakpoint set (`Attach`) whenever it changes. The
   central area has two tabs, Code (disassembly and memory) and Graphics; the toolbar, the registers and the breakpoints
   stay visible in both, and the window has a minimum size.
-- Graphics viewer. `graphics/` shows the tiles, the background and window maps and the 40 sprites of a DMG, read only.
+- Graphics viewer. `graphics/` shows the tiles, the background and window maps and the 40 sprites, read only, for the Dmg and the Cgb model.
   `decode.rs` and `sprite_decode.rs` are pure functions over the 64 KiB snapshot slice that return RGBA images and plain
   data structs; they use no egui and never index out of bounds, whatever the memory holds. The few bit rules of the PPU
   that they need (2bpp tile rows, signed tile addressing, OAM attributes, 8x16 sprites, the window origin) are written
   again there with named constants, on purpose: the PPU internals stay private in `gb-core`, and the debugger must not
   widen that API. Tests render a small ROM with the real core and compare the decoded background, window and sprites with
-  the rendered frame, so the two copies of the rules cannot drift apart. The `*_view.rs` files paint with egui. A texture
+  the rendered frame, so the two copies of the rules cannot drift apart. On the Cgb model the same files branch once per picture on `VideoSnapshot::is_color`: `decode_cgb.rs` and the `_cgb` functions of `sprite_decode.rs` read both VRAM banks and the palette RAMs of the snapshot (never the 64 KiB slice for VRAM, because `peek` shows only the bank VBK selects), apply the tile attributes (palette, bank, flips, priority) and colour through `to_rgba8888`; the Dmg paths are unchanged. The Tiles view shows both banks side by side and the 8 background and 8 object palettes, with a strip of their colours. The `*_view.rs` files paint with egui. A texture
   is rebuilt only for the visible sub-view and only when the snapshot (`Arc::ptr_eq`) or a selector changed, and an
   existing texture is updated in place with `TextureHandle::set`, nearest-neighbour. The view shows the registers as of the
   snapshot, so effects changed in the middle of a frame are not visible. The outline of a layer is drawn only while the
   layer is enabled and the LCD is on, and sprite entries are dimmed when they are off screen, objects are disabled or the
   LCD is off. The scroll position of the Graphics tab survives a ROM change.
 
-Snapshot flow. `DebugSnapshot` is the CPU snapshot plus all 65,536 bytes read with `GameBoy::peek`. The thread
+Snapshot flow. `DebugSnapshot` is the CPU snapshot, all 65,536 bytes read with `GameBoy::peek` and a `VideoSnapshot` (the model, both 8 KiB VRAM banks read with `vram_byte` and both 64-byte palette RAMs, 16,512 bytes more). The thread
 publishes it into a shared `Arc<Mutex<Option<Arc<DebugSnapshot>>>>` in `UiLink`, only while a debugger is attached: on
 attach, after every finished frame, after every step or run of one frame, and when the session changes to paused.
 The last case has a fixed order in `Session::set_paused`: publish the snapshot, store the paused flag (release),

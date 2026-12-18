@@ -1,4 +1,5 @@
 mod decode;
+mod decode_cgb;
 mod layer_view;
 mod paint;
 mod sprite_decode;

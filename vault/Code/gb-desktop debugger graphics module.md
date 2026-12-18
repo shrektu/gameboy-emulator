@@ -1,6 +1,6 @@
 ---
 tags: [code, gb-desktop, debugger, ui, ppu]
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # gb-desktop debugger graphics module
@@ -12,14 +12,15 @@ M9, PR 3 of 3 ([[Roadmap]]). How to use it: [[Using the debugger]].
 
 | File | Lines | Note |
 | --- | --- | --- |
-| `decode.rs` | 334 | pure decoding: registers, tiles, background and window maps, visible regions |
-| `sprite_decode.rs` | 135 | pure decoding: the 40 OAM entries, a sprite image, the sprite atlas |
+| `decode.rs` | 350 | pure decoding: registers, tiles, background and window maps, visible regions |
+| `decode_cgb.rs` | 176 | pure decoding on the Color model: tile attributes, palettes from palette RAM, tiles of both banks, maps with attributes |
+| `sprite_decode.rs` | 177 | pure decoding: the 40 OAM entries, a sprite image, the sprite atlas, each also for the Color |
 | `texture.rs` | 62 | `TextureSlot`: one texture per sub-view, rebuilt only when needed |
-| `paint.rs` | 41 | the `Frame` handed to the views, texture painting, hover position |
-| `tiles_view.rs`, `layer_view.rs`, `sprites_view.rs` | 70, 90, 95 | the egui painting of the sub-views |
+| `paint.rs` | 50 | the `Frame` handed to the views, texture painting, hover position |
+| `tiles_view.rs`, `layer_view.rs`, `sprites_view.rs` | 220, 136, 134 | the egui painting of the sub-views |
 | `view.rs` | 84 | `GraphicsView`: sub-view and zoom selectors, the note about the snapshot |
 | `mod.rs` | 13 | module list |
-| `tests.rs` | 283 | three tests ([[Test suites]]) |
+| `tests.rs` | 513 | six tests ([[Test suites]]) |
 
 ## Decoding
 
@@ -43,6 +44,15 @@ The PPU rules used here (2bpp rows, signed addressing, OAM attributes, the windo
 named constants: the PPU internals stay private in `gb-core` ([[ppu module]], [[video module]]). The tests compare the
 decoded images with a real rendered frame so the copies cannot drift. Colours come from `gb_core::video`.
 
+## The Color model
+
+`DebugSnapshot` also holds a `VideoSnapshot` (model, VRAM bank 0 and bank 1, both 64-byte palette RAMs) read with the debug API of `gb-core` ([[machine module]]); the 64 KiB slice would show only the bank VBK selects and no palette. Each view branches once per picture on `VideoSnapshot::is_color` and calls the Dmg or the `_cgb` builder; the Dmg code is untouched. `Registers::with_color` marks the model so that the background counts as always enabled (on the Color LCDC bit 0 is the object priority; the window still needs bit 5).
+
+- Tiles: `tiles_image_cgb` draws bank 0 and bank 1 side by side (256 x 192, the right half is bank 1). The palette choice on the Color is Plain or one of BG0 to BG7 and OBJ0 to OBJ7; the Dmg choices BGP, OBP0 and OBP1 are not offered. A strip under the choice shows the 16 palettes (4 colours each); hovering a swatch gives the raw RGB555 value and its channels.
+- Background and Window: `cell_info_cgb` reads the tile id from bank 0 and the attribute byte from bank 1 at the same map address; `layer_image_cgb` takes tile data from the bank in attribute bit 3, flips by bits 5 and 6 and the colours from BG palette 0-7 (bits 0-2). The hover text adds palette, VRAM bank, flips and priority (bit 7).
+- Sprites: `sprite_image_cgb` takes the tile bank from OAM bit 3 and the colours from OBJ palette 0-7 (bits 0-2); the entry text shows `OBJn Bm`.
+- Colours go through `to_rgba8888`, the same function the emulator uses.
+
 ## Painting
 
 - `TextureSlot` keeps the texture, the snapshot it was built from and a key (the palette choice for tiles). It builds an
@@ -60,7 +70,7 @@ decoded images with a real rendered frame so the copies cannot drift. Colours co
 ## Known limitations
 
 - Registers as of the snapshot: effects changed in the middle of a frame (dmg-acid2 does this) are not visible.
-- DMG only and read only. No Game Boy Color banks or palettes.
+- Read only. On the Color the pictures come from the snapshot: no model of the object priority rule between layers and sprites, and no DMG compatibility palettes.
 - No model of the ten-sprites-per-line limit, and no priority between sprites or between sprites and the background.
 - The outline is drawn only for an enabled layer while the LCD is on.
 - The scroll position of the Graphics tab survives a ROM change.

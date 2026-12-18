@@ -1,9 +1,11 @@
 use eframe::egui::{self, Color32, RichText, Sense, TextStyle, Ui, pos2, vec2};
 
-use super::decode::{Registers, SPRITE_TALL_HEIGHT};
-use super::paint::Frame;
+use super::decode::{Registers, RgbaImage, SPRITE_TALL_HEIGHT};
+use super::decode_cgb::TileAttributes;
+use super::paint::{Frame, flip_text};
 use super::sprite_decode::{
-    SPRITE_COUNT, SPRITE_WIDTH, Sprite, sprite_atlas, sprite_atlas_origin, sprites,
+    SPRITE_COUNT, SPRITE_WIDTH, Sprite, sprite_atlas, sprite_atlas_cgb, sprite_atlas_origin,
+    sprites,
 };
 use super::texture::TextureSlot;
 
@@ -14,24 +16,29 @@ const CELL_HEIGHT: f32 = 84.0;
 const BACKDROP: Color32 = Color32::from_gray(128);
 const DIMMED_OPACITY: f32 = 0.35;
 
-fn attribute_lines(sprite: &Sprite) -> [String; 4] {
-    let flips = match (sprite.x_flip(), sprite.y_flip()) {
-        (true, true) => "flip X Y",
-        (true, false) => "flip X",
-        (false, true) => "flip Y",
-        (false, false) => "no flip",
-    };
+fn palette_label(sprite: &Sprite, color: bool) -> String {
+    if color {
+        let attributes = TileAttributes::from_byte(sprite.attr);
+        format!("OBJ{} B{}", attributes.palette, attributes.bank)
+    } else if sprite.uses_obp1() {
+        "OBP1".to_owned()
+    } else {
+        "OBP0".to_owned()
+    }
+}
+
+fn attribute_lines(sprite: &Sprite, color: bool) -> [String; 4] {
     let priority = if sprite.behind_background() {
         "behind BG"
     } else {
         "above BG"
     };
-    let palette = if sprite.uses_obp1() { "OBP1" } else { "OBP0" };
+    let palette = palette_label(sprite, color);
     [
         format!("#{:02} X {} Y {}", sprite.index, sprite.x, sprite.y),
         format!("tile ${:02X} {palette}", sprite.tile),
         priority.to_owned(),
-        flips.to_owned(),
+        flip_text(sprite.flip()).to_owned(),
     ]
 }
 
@@ -64,7 +71,8 @@ fn status_text(regs: &Registers) -> String {
     format!("Sprites: size {size} (LCDC bit 2), {state}")
 }
 
-fn show_cell(ui: &mut Ui, sprite: &Sprite, texture: &egui::TextureHandle, regs: &Registers) {
+fn show_cell(ui: &mut Ui, sprite: &Sprite, texture: &egui::TextureHandle, frame: &Frame) {
+    let regs = &frame.regs;
     let height = regs.sprite_height();
     let visible = sprite.on_screen(regs);
     ui.horizontal_top(|ui| {
@@ -82,17 +90,23 @@ fn show_cell(ui: &mut Ui, sprite: &Sprite, texture: &egui::TextureHandle, regs: 
         ui.painter().image(texture.id(), drawn, uv, Color32::WHITE);
         ui.vertical(|ui| {
             ui.set_width(CELL_TEXT_WIDTH);
-            for line in attribute_lines(sprite) {
+            for line in attribute_lines(sprite, frame.is_color()) {
                 ui.label(RichText::new(line).text_style(TextStyle::Monospace));
             }
         });
     });
 }
 
-pub(super) fn show(ui: &mut Ui, frame: &Frame, slot: &mut TextureSlot) {
-    let texture = slot.texture(ui.ctx(), frame.snapshot, 0, || {
+fn atlas_picture(frame: &Frame) -> RgbaImage {
+    if frame.is_color() {
+        sprite_atlas_cgb(frame.memory(), &frame.regs, frame.video())
+    } else {
         sprite_atlas(frame.memory(), &frame.regs)
-    });
+    }
+}
+
+pub(super) fn show(ui: &mut Ui, frame: &Frame, slot: &mut TextureSlot) {
+    let texture = slot.texture(ui.ctx(), frame.snapshot, 0, || atlas_picture(frame));
     ui.label(status_text(&frame.regs));
     let entries = sprites(frame.memory());
     let cell_width = SPRITE_WIDTH as f32 * SPRITE_ZOOM + CELL_TEXT_WIDTH + CELL_SPACING;
@@ -105,7 +119,7 @@ pub(super) fn show(ui: &mut Ui, frame: &Frame, slot: &mut TextureSlot) {
                 for sprite in row {
                     ui.allocate_ui(vec2(cell_width, CELL_HEIGHT), |ui| {
                         ui.set_min_size(vec2(cell_width, CELL_HEIGHT));
-                        show_cell(ui, sprite, &texture, &frame.regs);
+                        show_cell(ui, sprite, &texture, frame);
                     });
                 }
             });
