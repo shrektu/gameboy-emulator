@@ -49,13 +49,13 @@ impl CgbRegisters {
         self.wram_bank
     }
 
-    pub(crate) fn complete_speed_switch(&mut self) -> bool {
-        if !self.switch_armed {
-            return false;
-        }
+    pub(crate) fn is_switch_armed(&self) -> bool {
+        self.switch_armed
+    }
+
+    pub(crate) fn complete_speed_switch(&mut self) {
         self.switch_armed = false;
         self.double_speed = !self.double_speed;
-        true
     }
 
     pub(crate) fn read(&self, address: u16) -> u8 {

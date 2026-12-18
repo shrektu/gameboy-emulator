@@ -21,7 +21,7 @@ model but reaches it only when `Model::is_cgb()`.
 - KEY1 (FF4D) reads 0x7E, bit 7 for double speed and bit 0 for armed; only bit 0 is writable. SVBK (FF70) stores bits 0-2 and
   reads 0xF8 or the value; the bus maps 0 to 1. RP (FF56) stores bits 7, 6 and 0 and reads bits 5-1 as 1 (no infrared signal
   is ever received). FF72 and FF73 are 8-bit registers, FF74 too, FF75 stores bits 4-6 and reads the rest as 1.
-- `complete_speed_switch()` returns false when KEY1 is not armed; otherwise it clears the arm bit, toggles the speed and returns true.
+- `is_switch_armed()` reports the arm bit; `complete_speed_switch()` clears it and toggles the speed (the bus checks the arm bit first).
 - `units_per_m_cycle()` is 4 in normal speed and 2 in double speed, the number of fixed-clock units one M-cycle takes ([[bus module]]).
 - VBK (FF4F) is in the PPU, not here ([[ppu module]]). FF4C is not stored and reads 0xFF.
 

@@ -48,11 +48,16 @@ pub(crate) struct Cpu {
 }
 
 impl Cpu {
-    pub(crate) fn new(spec: &ModelSpec) -> Cpu {
+    pub(crate) fn new(spec: &ModelSpec, color_cart: bool) -> Cpu {
+        let (de, hl) = if color_cart {
+            (spec.boot_de, spec.boot_hl)
+        } else {
+            (spec.monochrome_cart_de, spec.monochrome_cart_hl)
+        };
         let [a, f] = spec.boot_af.to_be_bytes();
         let [b, c] = spec.boot_bc.to_be_bytes();
-        let [d, e] = spec.boot_de.to_be_bytes();
-        let [h, l] = spec.boot_hl.to_be_bytes();
+        let [d, e] = de.to_be_bytes();
+        let [h, l] = hl.to_be_bytes();
         Cpu {
             registers: Registers {
                 a,

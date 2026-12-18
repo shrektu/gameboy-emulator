@@ -20,7 +20,7 @@ const WRAM_BANK_MASK: u8 = (WRAM_BANKS - 1) as u8;
 const DEFAULT_WRAM_BANK: u8 = 1;
 const HRAM_SIZE: usize = 127;
 const CPU_CLOCKS_PER_M_CYCLE: u8 = 4;
-const SPEED_SWITCH_PAUSE_UNITS: u32 = 8200;
+const SPEED_SWITCH_PAUSE_M_CYCLES: u32 = 0x8000;
 const OPEN_BUS: u8 = 0xFF;
 const UNUSABLE_OAM_VALUE: u8 = 0x00;
 
@@ -212,8 +212,9 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
         if timer_events.timer_interrupt {
             self.interrupts.request(Interrupt::TIMER);
         }
+        self.apu.release_deferred_frame_step(self.t_cycles);
         if timer_events.div_apu {
-            self.apu.step_frame_sequencer(self.t_cycles);
+            self.clock_frame_sequencer();
         }
         if self.serial.tick(CPU_CLOCKS_PER_M_CYCLE) {
             self.interrupts.request(Interrupt::SERIAL);
@@ -228,7 +229,7 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
         if ppu_events.stat {
             self.interrupts.request(Interrupt::STAT);
         }
-        if ppu_events.hblank && !self.cpu_halted {
+        if ppu_events.hblank && !self.cpu_halted && self.stall_m_cycles == 0 {
             self.hdma.hblank_started();
         }
     }
@@ -246,17 +247,16 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
     }
 
     pub(crate) fn begin_step(&mut self) {
-        if self.stall_m_cycles == 0 {
-            self.hdma.start_pending_block();
-        }
+        self.hdma.start_pending_block();
     }
 
     pub(crate) fn step_stall(&mut self) {
-        if self.stall_m_cycles > 0 {
-            self.step_speed_stall();
-        } else {
+        if self.hdma.is_busy() {
             self.step_dma_stall();
+        } else {
+            self.tick_m_cycle();
         }
+        self.stall_m_cycles = self.stall_m_cycles.saturating_sub(1);
     }
 
     fn step_dma_stall(&mut self) {
@@ -284,17 +284,30 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
         }
     }
 
-    fn step_speed_stall(&mut self) {
-        let units = self.cgb.units_per_m_cycle();
-        self.stall_m_cycles = self.stall_m_cycles.saturating_sub(1);
-        self.advance_fixed_clock(units);
-        self.step_ppu(units);
+    fn perform_speed_switch(&mut self) {
+        if self.timer.clear_high_counter_bits() {
+            self.apu.step_frame_sequencer(self.t_cycles);
+        }
+        self.tick_m_cycle();
+        self.cgb.complete_speed_switch();
+        let double_speed = self.cgb.is_double_speed();
+        if double_speed {
+            self.apu.toggle_frame_sequencer_lag();
+        }
+        self.timer.clear_low_counter_bits();
+        self.timer.set_double_speed(double_speed);
+        self.stall_m_cycles = SPEED_SWITCH_PAUSE_M_CYCLES;
     }
 
     fn reset_div(&mut self) {
         if self.timer.write_div() {
-            self.apu.step_frame_sequencer(self.t_cycles);
+            self.clock_frame_sequencer();
         }
+    }
+
+    fn clock_frame_sequencer(&mut self) {
+        self.apu
+            .clock_frame_sequencer(self.t_cycles, self.cgb.is_double_speed());
     }
 
     fn read_model_register(&self, address: u16) -> u8 {
@@ -421,16 +434,13 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> Bus for SystemBus<R, S
     }
 
     fn switch_speed(&mut self) -> bool {
-        if !self.model.is_cgb() || self.joypad.has_selected_held_button() {
-            return false;
+        let allowed = self.model.is_cgb()
+            && !self.joypad.has_selected_held_button()
+            && self.cgb.is_switch_armed();
+        if allowed {
+            self.perform_speed_switch();
         }
-        if !self.cgb.complete_speed_switch() {
-            return false;
-        }
-        self.reset_div();
-        self.timer.set_double_speed(self.cgb.is_double_speed());
-        self.stall_m_cycles = SPEED_SWITCH_PAUSE_UNITS / u32::from(self.cgb.units_per_m_cycle());
-        true
+        allowed
     }
 
     fn set_halted(&mut self, halted: bool) {

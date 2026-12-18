@@ -43,7 +43,7 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
 
     fn from_cartridge(cartridge: Cartridge<R, S>, sample_rate: u32, model: Model) -> GameBoy<R, S> {
         let spec = model.spec();
-        let mut cpu = Cpu::new(spec);
+        let mut cpu = Cpu::new(spec, cartridge.header().supports_cgb());
         if spec.checksum_zero_clears_carries && cartridge.header().header_checksum() == 0 {
             cpu.registers.f = Flags::ZERO;
         }

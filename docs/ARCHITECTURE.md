@@ -118,11 +118,18 @@ different target with different profiles. It depends on `gb-core` by path.
 - A stall is time in which the CPU does nothing but the rest of the machine runs. The bus keeps the remaining stalled
   M-cycles; `GameBoy::step` runs one stalled M-cycle per call instead of a CPU step while a stall is pending, so
   `run_frame` delivers lines, audio and the frame end as usual. `run_until` calls `stop` only when no stall is pending,
-  that is after the step that ends the stall, because the CPU state does not change during it. The speed switch uses it
-  (8 200 units); in it the timer, the serial port and OAM DMA stand still while the PPU, the APU and the cartridge clock
-  go on. CGB DMA uses it too, with one difference kept in `SystemBus::step_stall`: while a DMA block is copied the
-  timer, the serial port, OAM DMA, the PPU and the APU all keep running (only the CPU waits), and the copy moves 2 bytes per
-  normal-speed M-cycle (1 in double speed), so a block lasts 16 bytes / 32 units whatever the CPU speed.
+  that is after the step that ends the stall, because the CPU state does not change during it. The speed switch uses it:
+  STOP clears the upper timer bits (9 to 15), runs one more M-cycle at the old speed, flips the speed, clears the lower bits
+  (0 to 8) and then stalls the CPU for 0x8000 M-cycles of the new speed (131 072 timer clocks, so the 16-bit counter has run
+  whole wraps and DIV reads 0 when the CPU resumes). During that stall the timer, the serial port, OAM DMA, the PPU and the
+  APU all keep running; only the CPU waits. CGB DMA uses it too (`SystemBus::step_stall`): the same
+  parts keep running while a DMA block is copied, and the copy moves 2 bytes per normal-speed M-cycle (1 in double speed),
+  so a block lasts 16 bytes / 32 units whatever the CPU speed.
+- Speed-switch details that come from the AGE `spsw-*` ROMs: the frame sequencer step of double speed is one M-cycle late
+  while the APU's `frame_sequencer_lag` bit is set; that bit flips at every switch into double speed and clears when the APU
+  powers on. The two-step clear of the timer counter makes the DIV-reset edges of the 4 KHz timer and the frame sequencer
+  one M-cycle earlier than those of the 262, 65 and 16 KHz timers. The model follows CGB C; `spsw-tima-cgbE` (65 and 16 KHz
+  edges one M-cycle later) and `spsw-mode0-cgbBCE` (STAT mode-0 phase) still fail.
 - The PPU keeps mode timing, LY and STAT interrupts exact to the dot, and draws a whole scanline at once
   when mode 3 ends. A pixel-FIFO renderer can later replace the scanline renderer inside `ppu` without
   touching any other module.

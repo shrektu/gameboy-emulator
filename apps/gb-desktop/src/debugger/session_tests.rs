@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use gb_core::CpuMode;
+use gb_core::{Buttons, CpuMode};
 use gb_host::test_rom::{RAM_SIZE_NONE, TYPE_ROM_ONLY, build_rom};
 
 use super::{DebugCommand, DebugSnapshot};
@@ -17,12 +17,20 @@ const NOP: u8 = 0x00;
 const RET: u8 = 0xC9;
 const JR: u8 = 0x18;
 const HALT: u8 = 0x76;
+const LD_A_N: u8 = 0x3E;
+const LDH_N_A: u8 = 0xE0;
+const LDH_A_N: u8 = 0xF0;
+const CB_PREFIX: u8 = 0xCB;
+const BIT_0_A: u8 = 0x47;
+const JR_NZ: u8 = 0x20;
+const P1_REGISTER: u8 = 0x00;
+const P1_SELECT_BUTTONS: u8 = 0x10;
 const LOOP_BACK_OFFSET: u8 = 0xFA;
 const SELF_LOOP_OFFSET: u8 = 0xFE;
 const CALL_ADDR: u16 = 0x0100;
 const RETURN_ADDR: u16 = 0x0103;
 const SUBROUTINE_ADDR: u16 = 0x0200;
-const AFTER_HALT_ADDR: u16 = 0x0101;
+const AFTER_HALT_ADDR: u16 = 0x010B;
 const POLL_INTERVAL: Duration = Duration::from_millis(2);
 const WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 const FRAMES_TO_OBSERVE: usize = 3;
@@ -118,12 +126,35 @@ fn breakpoint_step_and_step_over_follow_the_call_stack() {
     handle.stop();
 }
 
+fn halt_after_button_press() -> EmulatorHandle {
+    let call = SUBROUTINE_ADDR.to_le_bytes();
+    let code = [
+        LD_A_N,
+        P1_SELECT_BUTTONS,
+        LDH_N_A,
+        P1_REGISTER,
+        LDH_A_N,
+        P1_REGISTER,
+        CB_PREFIX,
+        BIT_0_A,
+        JR_NZ,
+        LOOP_BACK_OFFSET,
+        HALT,
+        CALL,
+        call[0],
+        call[1],
+        JR,
+        SELF_LOOP_OFFSET,
+    ];
+    start_with(&code, &[RET])
+}
+
 #[test]
 fn breakpoint_after_halt_stops_once() {
-    let call = SUBROUTINE_ADDR.to_le_bytes();
-    let code = [HALT, CALL, call[0], call[1], JR, SELF_LOOP_OFFSET];
-    let mut handle = start_with(&code, &[RET]);
+    let mut handle = halt_after_button_press();
     handle.debug_command(breakpoints(&[AFTER_HALT_ADDR]));
+    wait_until("the debugger to attach", || snapshot(&handle).is_some());
+    handle.set_buttons(Buttons::A);
     let halted = wait_for_stop_at(&handle, AFTER_HALT_ADDR);
     assert_eq!(halted.cpu.mode, CpuMode::Halted);
 

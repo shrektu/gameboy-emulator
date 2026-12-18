@@ -6,7 +6,7 @@ STM32H7 second).
 
 Status: M9. The DMG core passes dmg-acid2, the blargg screenshot, timing and `dmg_sound` ROMs, the mooneye timer, interrupt, DMA, PPU and MBC1/MBC2/MBC5 tests, `mbc3-tester` and `rtc3test`, and runs MBC1, MBC2, MBC3 (with RTC) and MBC5 cartridges in the desktop app (`apps/gb-desktop`) and in the browser (`apps/gb-web`), both with sound, keyboard, gamepad and battery saves. The desktop app has a debugger window with a graphics viewer. The browser page has been checked with a headless browser script only; nobody has played a game in it yet.
 
-Game Boy Color (M11, done): both apps start a `.gbc` game in colour (the core's `cgb` feature is on there) with VRAM DMA, double speed and the Color's sound differences, `cgb-acid2` matches its reference picture and blargg `cgb_sound` passes. The desktop debugger's Graphics tab shows both VRAM banks, the CGB palettes and the tile attributes. DMG games stay grey; there is no compatibility mode for monochrome games on the Color model, and the other known gaps are listed in the vault.
+Game Boy Color (M11, done): both apps start a `.gbc` game in colour (the core's `cgb` feature is on there) with VRAM DMA, double speed and the Color's sound differences, `cgb-acid2` matches its reference picture and blargg `cgb_sound` passes. The desktop debugger's Graphics tab shows both VRAM banks, the CGB palettes and the tile attributes. The speed switch pauses only the CPU, for 0x8000 M-cycles of the new speed, and four of the six AGE `spsw-*` ROMs pass (`spsw-tima-cgbE` and `spsw-mode0` do not). DMG games stay grey; there is no compatibility mode for monochrome games on the Color model, and the other known gaps are listed in the vault.
 
 ## Layout
 
