@@ -1,6 +1,6 @@
 ---
 tags: [code, bus]
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # bus module
@@ -85,7 +85,7 @@ No unit tests of its own; exercised through the blargg, mooneye and joypad tests
 
 ## Known gaps
 
-- HDMA (FF51-FF55), palettes (FF68-FF6B), OPRI (FF6C) and PCM (FF76-FF77) are open bus until PR 2 and PR 3.
+- PCM (FF76-FF77) is open bus until PR 3.
 - Mid-line register writes and the other PPU gaps are listed in [[ppu module]].
 - Each access happens after its cycle's tick. The passing blargg `mem_timing` and mooneye timer, interrupt and
   OAM DMA ROMs are the evidence that this order is right for the covered cases.
@@ -94,6 +94,7 @@ No unit tests of its own; exercised through the blargg, mooneye and joypad tests
 
 - `tick_m_cycle` is now `step_oam_dma`, `advance_fixed_clock`, `step_cpu_clocked_peripherals` (timer, serial) and `step_ppu`. `advance_fixed_clock` adds `cgb.units_per_m_cycle()` to `t_cycles` (4 in normal speed, 2 in double speed) and ticks the cartridge with it; `step_ppu` ticks the PPU with the same number. The timer and serial port tick 4 per M-cycle on every access, so in double speed they run twice as fast relative to the fixed clock. The APU follows `t_cycles`, and the frame sequencer follows DIV bit 13 in double speed ([[timer module]]).
 - WRAM is `WRAM_BANKS` banks of 4 KiB (2 without the feature, 8 with it). `wram_index` maps an offset in 0xC000-0xDFFF or the echo range: offsets below 4 KiB are bank 0, the rest the bank selected by SVBK (0 selects 1). The same mapping serves CPU access, echo RAM, `peek` and the OAM DMA source. VRAM banking is in the PPU ([[ppu module]]).
-- Unmatched addresses go to `read_model_register` and `write_model_register`: FF4F to the PPU's VBK and everything else to `CgbRegisters` ([[cgb module]]), both only when `model.is_cgb()`; on Dmg they stay open bus.
+- Unmatched addresses go to `read_model_register` and `write_model_register`: FF4F to the PPU's VBK, FF51-FF55 to `Hdma`, FF68-FF6C to the PPU's palettes and OPRI and everything else to `CgbRegisters` ([[cgb module]]), all only when `model.is_cgb()`; on Dmg they stay open bus.
+- `step_ppu` forwards the PPU's new `hblank` event to `Hdma::hblank_started` unless the CPU is halted: the CPU tells the bus through `Bus::set_halted` when HALT is entered and left, so the flag is the CPU state at the M-cycle of the HBlank. `begin_step`, called by `GameBoy::step`, starts a pending HBlank block, and a pending block counts as stalled (`Hdma::is_busy`), so `run_until` calls `stop` once, after the copy. A write to FF55 passes `Ppu::is_hblank()` so a transfer started in HBlank or with the LCD off copies one block at once.
 - `switch_speed()` (the `cpu::Bus` method used by STOP) returns false unless the model is Cgb, no selected button is held ([[joypad module]]) and KEY1 is armed. Otherwise it toggles the speed, clears the arm bit, writes DIV, switches the timer's frame-sequencer bit and sets `stall_m_cycles` to 8,200 units divided by the new units per M-cycle ([[CGB speed switch]]).
-- `is_stalled()` and `step_stall()`: a stalled M-cycle decrements the counter, advances the fixed clock and the PPU and does nothing else, so the timer, serial port and OAM DMA stand still. `GameBoy::step` calls it instead of a CPU step ([[machine module]]). HDMA in PR 2 is meant to reuse it.
+- `is_stalled()` and `step_stall()`: `GameBoy::step` calls `step_stall` instead of a CPU step while `is_stalled()` ([[machine module]]). There are two kinds. The speed switch stall (`step_speed_stall`) decrements the counter, advances the fixed clock and the PPU and does nothing else, so the timer, serial port and OAM DMA stand still. The CGB DMA stall (`step_dma_stall`, PR 2) is a normal `tick_m_cycle`, so the timer, serial port, OAM DMA, PPU and APU keep running and only the CPU waits; it also moves `units_per_m_cycle / 2` bytes of the current block (2 in normal speed, 1 in double speed) from `read_hdma_source` (ROM, cartridge RAM, WRAM, else 0xFF) into VRAM through the blocking `Ppu::write_vram`, after one handshake M-cycle ([[hdma module]], [[CGB DMA]]).

@@ -79,14 +79,32 @@ different target with different profiles. It depends on `gb-core` by path.
   plus one `ModelSpec` constant.
 - Model differences live in three places: `ModelSpec` (values read at construction: CPU boot registers, whether a zero
   header checksum clears the carry flags, initial DIV counter, SC value and fast clock, DMA register),
-  `Model::is_cgb()` (constant false without the feature; the bus asks it before it dispatches a CGB register) and the
-  array sizes `WRAM_BANKS` and `VRAM_BANKS` in `model`. `#[cfg(feature = "cgb")]` appears only on the `Cgb` variant, `CGB_SPEC`, its arm in
-  `spec()` and `CGB_CARTRIDGE_MODEL` (which has a `cfg(not)` twin set to `Dmg`); the two size constants use `cfg!(...)`.
-- RAM of `GameBoy<&[u8], &mut [u8]>` (`size_of`): 19 472 bytes without the feature (8 KiB WRAM, 8 KiB VRAM), 52 240 bytes
-  with it (32 KiB WRAM in eight banks, 16 KiB VRAM in two). A Dmg-model machine built with the feature still has the larger
-  arrays.
-- On a CGB the renderer still reads VRAM bank 0 only; the HDMA, palette, OPRI and PCM registers stay open bus until later
-  pull requests.
+  `Model::is_cgb()` (constant false without the feature; the bus asks it before it dispatches a CGB register, and the PPU
+  is built with it as `cgb_mode`) and the array sizes `WRAM_BANKS`, `VRAM_BANKS` and `CRAM_BYTES` in `model`. `#[cfg(feature = "cgb")]` appears only on the `Cgb` variant, `CGB_SPEC`, its arm in
+  `spec()` and `CGB_CARTRIDGE_MODEL` (which has a `cfg(not)` twin set to `Dmg`); the three size constants use `cfg!(...)`.
+- RAM of `GameBoy<&[u8], &mut [u8]>` (`size_of`): 19 488 bytes without the feature (8 KiB WRAM, 8 KiB VRAM), 52 376 bytes
+  with it (32 KiB WRAM in eight banks, 16 KiB VRAM in two, 128 bytes of colour palettes). A Dmg-model machine built with the
+  feature still has the larger arrays.
+- The desktop and browser hosts build `gb-core` with the feature, so `GameBoy::new` starts a `.gbc` cartridge on the Cgb
+  model in colour and a DMG cartridge on the Dmg model in grey. Cargo unifies features across the workspace: a workspace
+  build always has the feature on, so the DMG-only build is checked with `-p gb-core` (CI does).
+- Colour picture (Cgb model only). The PPU keeps two 64-byte palette memories behind BCPS/BCPD (FF68/FF69) and OCPS/OCPD
+  (FF6A/FF6B): index register with auto-increment, data bytes in the `Pixel` layout (RGB555, no colour correction), writes and
+  reads blocked while the PPU is in mode 3 (a blocked write still advances the index). A background or window tile takes its
+  palette, tile bank, flips and priority from the attribute byte in VRAM bank 1 at the same map address; an object takes
+  palette 0-7 and the tile bank from OAM bits 0-3 and ignores the DMG palette bit. OPRI (FF6C bit 0, read only after boot: writes are ignored) is 0 for a CGB
+  cartridge: objects are ordered by OAM index only (1 gives the DMG order by X). An object pixel is hidden by the background
+  when the background colour is not 0, LCDC bit 0 is set and the tile attribute or the OAM attribute asks for priority; with
+  LCDC bit 0 clear objects are always on top and the window stays visible. The renderer stays a scanline renderer;
+  `render_scanline` takes the colour path (`render_cgb`) once per line when the model is Cgb, so the DMG loops are unchanged.
+- CGB DMA (FF51-FF55, `hdma`). General-purpose DMA copies at once, HBlank DMA one 16-byte block per HBlank on lines 0-143.
+  The CPU stops while a block is copied; a HBlank DMA started in HBlank or with the LCD off copies one block at once; a HBlank
+  that arrives while the CPU is halted is skipped (no block). Writing FF55 with bit 7 clear during a HBlank DMA stops it and
+  stores the written length bits. FF55 reads 0xFF when idle, otherwise bit 7 and the remaining blocks minus one. Sources
+  are ROM, cartridge RAM and WRAM (anything else reads 0xFF), destinations are VRAM in the bank selected by VBK; a transfer
+  that runs past the end of VRAM stops. A HBlank block takes one M-cycle more than the 8 (16 in double speed) the copy needs,
+  because `hdma_during_halt-C` and the DIV measurements of `hdma_timing-C` need it.
+  Known gaps: a CGB DMA byte written to VRAM during mode 3 is dropped (hardware writes it with revision-specific bus conflicts); OAM DMA and CGB DMA running together do not interfere; turning the LCD off while an HBlank DMA is armed outside HBlank does not copy a block at that moment.
 
 ### Timing
 
@@ -102,7 +120,9 @@ different target with different profiles. It depends on `gb-core` by path.
   `run_frame` delivers lines, audio and the frame end as usual. `run_until` calls `stop` only when no stall is pending,
   that is after the step that ends the stall, because the CPU state does not change during it. The speed switch uses it
   (8 200 units); in it the timer, the serial port and OAM DMA stand still while the PPU, the APU and the cartridge clock
-  go on. HDMA is meant to use the same mechanism.
+  go on. CGB DMA uses it too, with one difference kept in `SystemBus::step_stall`: while a DMA block is copied the
+  timer, the serial port, OAM DMA, the PPU and the APU all keep running (only the CPU waits), and the copy moves 2 bytes per
+  normal-speed M-cycle (1 in double speed), so a block lasts 16 bytes / 32 units whatever the CPU speed.
 - The PPU keeps mode timing, LY and STAT interrupts exact to the dot, and draws a whole scanline at once
   when mode 3 ends. A pixel-FIFO renderer can later replace the scanline renderer inside `ppu` without
   touching any other module.

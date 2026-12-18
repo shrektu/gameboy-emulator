@@ -1,12 +1,16 @@
+mod palette;
 mod render;
+mod render_cgb;
 
 use crate::model::VRAM_BANKS;
 use crate::video::{DMG_SHADES, Pixel, SCREEN_WIDTH};
+use palette::ColorPalette;
 
 const VRAM_SIZE: usize = 8 * 1024;
 const VRAM_BANK_MASK: u8 = (VRAM_BANKS - 1) as u8;
 const VRAM_BANK_UNUSED_BITS: u8 = 0xFE;
 const RENDER_VRAM_BANK: usize = 0;
+const OPRI_UNUSED_BITS: u8 = 0xFE;
 const OAM_ENTRIES: usize = 40;
 const OAM_ENTRY_BYTES: usize = 4;
 const OAM_SIZE: usize = OAM_ENTRIES * OAM_ENTRY_BYTES;
@@ -68,11 +72,17 @@ const REG_OBP0: u16 = 0xFF48;
 const REG_OBP1: u16 = 0xFF49;
 const REG_WY: u16 = 0xFF4A;
 const REG_WX: u16 = 0xFF4B;
+const REG_BCPS: u16 = 0xFF68;
+const REG_BCPD: u16 = 0xFF69;
+const REG_OCPS: u16 = 0xFF6A;
+const REG_OCPD: u16 = 0xFF6B;
+const REG_OPRI: u16 = 0xFF6C;
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct PpuEvents {
     pub(crate) vblank: bool,
     pub(crate) stat: bool,
+    pub(crate) hblank: bool,
 }
 
 #[derive(Copy, Clone, Debug, Default)]
@@ -86,6 +96,10 @@ struct OamObject {
 pub(crate) struct Ppu {
     vram: [[u8; VRAM_SIZE]; VRAM_BANKS],
     vram_bank: u8,
+    cgb_mode: bool,
+    bg_palette: ColorPalette,
+    obj_palette: ColorPalette,
+    object_priority_by_x: bool,
     oam: [u8; OAM_SIZE],
     lcdc: u8,
     stat_enable: u8,
@@ -115,10 +129,14 @@ pub(crate) struct Ppu {
 }
 
 impl Ppu {
-    pub(crate) fn new_dmg() -> Ppu {
+    pub(crate) fn new(cgb_mode: bool) -> Ppu {
         let mut ppu = Ppu {
             vram: [[0; VRAM_SIZE]; VRAM_BANKS],
             vram_bank: 0,
+            cgb_mode,
+            bg_palette: ColorPalette::white(),
+            obj_palette: ColorPalette::black(),
+            object_priority_by_x: !cgb_mode,
             oam: [0; OAM_SIZE],
             lcdc: DMG_LCDC,
             stat_enable: 0,
@@ -207,6 +225,7 @@ impl Ppu {
                 self.mode = MODE_DRAWING;
             } else if self.line_clock == OAM_SCAN_DOTS + self.mode3_len {
                 self.mode = MODE_HBLANK;
+                events.hblank = true;
                 if self.render_enabled {
                     self.render_scanline();
                     self.ready_line = Some(self.ly);
@@ -241,7 +260,7 @@ impl Ppu {
     }
 
     fn is_window_visible_on_line(&self) -> bool {
-        self.lcdc_flag(LCDC_BG_ENABLE_BIT)
+        (self.cgb_mode || self.lcdc_flag(LCDC_BG_ENABLE_BIT))
             && self.lcdc_flag(LCDC_WINDOW_ENABLE_BIT)
             && self.wy_triggered
             && self.wx <= MAX_WX_FOR_WINDOW
@@ -343,8 +362,16 @@ impl Ppu {
         self.reported_mode() == MODE_DRAWING
     }
 
+    pub(crate) fn is_hblank(&self) -> bool {
+        self.reported_mode() == MODE_HBLANK
+    }
+
     fn is_oam_blocked(&self) -> bool {
         matches!(self.reported_mode(), MODE_OAM_SCAN | MODE_DRAWING)
+    }
+
+    fn vram_bank_data(&self, bank: usize) -> &[u8; VRAM_SIZE] {
+        &self.vram[bank & usize::from(VRAM_BANK_MASK)]
     }
 
     fn active_vram(&self) -> &[u8] {
@@ -373,6 +400,29 @@ impl Ppu {
     pub(crate) fn write_vram(&mut self, offset: u16, value: u8) {
         if !self.is_vram_blocked() {
             write_if_mapped(self.active_vram_mut(), offset, value);
+        }
+    }
+
+    pub(crate) fn read_cgb_register(&self, address: u16) -> u8 {
+        let blocked = self.is_vram_blocked();
+        match address {
+            REG_BCPS => self.bg_palette.read_index(),
+            REG_BCPD => self.bg_palette.read_data(blocked),
+            REG_OCPS => self.obj_palette.read_index(),
+            REG_OCPD => self.obj_palette.read_data(blocked),
+            REG_OPRI => OPRI_UNUSED_BITS | u8::from(self.object_priority_by_x),
+            _ => OPEN_BUS,
+        }
+    }
+
+    pub(crate) fn write_cgb_register(&mut self, address: u16, value: u8) {
+        let blocked = self.is_vram_blocked();
+        match address {
+            REG_BCPS => self.bg_palette.write_index(value),
+            REG_BCPD => self.bg_palette.write_data(blocked, value),
+            REG_OCPS => self.obj_palette.write_index(value),
+            REG_OCPD => self.obj_palette.write_data(blocked, value),
+            _ => {}
         }
     }
 

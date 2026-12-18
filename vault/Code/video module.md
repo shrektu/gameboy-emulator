@@ -37,4 +37,4 @@ Used by every screenshot test ([[Test suites]]); the conversions have no tests o
 
 ## Known gaps
 
-- No CGB palettes (M11). The sink has no way to signal back-pressure.
+- On the Cgb model `Pixel` carries the palette entry unchanged (RGB555, bit 15 cleared), with no colour correction ([[CGB palettes]]). The sink has no way to signal back-pressure.

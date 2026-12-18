@@ -1,6 +1,6 @@
 ---
 tags: [project, changelog]
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # Changelog
@@ -8,9 +8,38 @@ updated: 2026-12-17
 Part of [[Home]]. One entry per commit, newest first: what changed and why, linked to the notes it touched.
 Rule: every commit adds an entry here (see [[Development]]).
 
-## Unreleased — M11, PR 1 of 4 (CGB machine base)
+## Unreleased — M11, PR 2 of 4 (CGB colour picture, CGB DMA, hosts)
 
-Milestone M11 ([[Roadmap]]): the first of four pull requests. No commit hash and no merge yet for this entry. No visible
+Milestone M11 ([[Roadmap]]): the second of four pull requests. No commit hash and no merge yet for this entry. Visible change:
+`gb-desktop` and `gb-web` build `gb-core` with the `cgb` feature, so a `.gbc` game starts in colour; a DMG game stays grey on the
+Dmg model.
+
+- Palettes: BCPS/BCPD (FF68/FF69) and OCPS/OCPD (FF6A/FF6B), 64 bytes each, auto-increment, access blocked in mode 3 (a blocked
+  write still moves the index), colours stored as RGB555 straight into `Pixel`, no colour correction; OPRI (FF6C) selects the
+  object order (fixed by the model after boot; writes are ignored) ([[CGB palettes]], [[ppu module]]).
+- Colour renderer in `ppu/render_cgb.rs`: tile attributes from VRAM bank 1 (palette, bank, flips, priority), object palette and
+  tile bank from OAM bits 0-3, object order by OAM index when OPRI bit 0 is 0, LCDC bit 0 as master priority, the window no longer
+  tied to LCDC bit 0 on the Cgb model. `render_scanline` branches once per line on `cgb_mode`; the DMG loops are unchanged
+  except that background, window and tile spans share a small `TileMapSpan` ([[PPU rendering]]).
+- CGB DMA in the new `hdma` module (FF51-FF55): general-purpose and HBlank transfers, masks, FF55 read-back, stop, LCD off and HALT
+  behaviour ([[CGB DMA]], [[hdma module]]). The bus stall of PR 1 now has two kinds: the speed switch stall (timer, serial and OAM
+  DMA stand still) and the DMA stall (only the CPU waits) ([[bus module]], [[machine module]]).
+- CI: with the apps enabling the feature, workspace builds always have it, so the DMG-only clippy and test steps now run with
+  `-p gb-core`.
+- Tests ([[Test suites]], [[Test results]]): `cgb-acid2` matches its reference picture pixel for pixel; same-suite `dma/gbc_dma_cont`,
+  `gdma_addr_mask`, `hdma_lcd_off`, `hdma_mode0`, `ppu/blocking_bgpi_increase` and mealybug `dma/hdma_during_halt-C` pass; mealybug
+  `dma/hdma_timing-C` does not (44 of 56 result bytes match).
+- Known gaps: a CGB DMA byte written to VRAM during mode 3 is dropped (hardware writes it with revision-specific bus conflicts); OAM DMA and CGB DMA running together do not interfere; turning the LCD off while an HBlank DMA is armed outside HBlank does not copy a block at that moment; `hdma_timing-C` (a phase of about two dots between the LCD start and the HBlank that the STAT and FF55 reads see);
+  no DMG compatibility mode for monochrome games on the Color model; no colour correction; mid-scanline palette and attribute changes
+  are not seen (the line is drawn when mode 3 ends); the extra HBlank DMA M-cycle is taken from two test ROMs, not from Pan Docs.
+- `size_of GameBoy`: 19,488 bytes without the feature, 52,376 with it.
+- Vault and docs: new notes [[hdma module]], [[CGB palettes]] and [[CGB DMA]]; changed [[ppu module]], [[bus module]], [[machine module]],
+  [[CGB registers]], [[PPU rendering]], [[Memory map]], [[gb-core overview]], [[video module]], [[Roadmap]], [[Test suites]], [[Test results]]
+  and `docs/ARCHITECTURE.md`.
+
+## M11, PR 1 of 4 (CGB machine base)
+
+Milestone M11 ([[Roadmap]]): the first of four pull requests, merged as PR #12 (merge `4faa526`). No visible
 change for users: hosts do not enable the new `cgb` cargo feature, and without it the core behaves as before.
 
 - New cargo feature `cgb` in `gb-core` (off by default) and the public `Model { Dmg, Cgb }` ([[model module]],

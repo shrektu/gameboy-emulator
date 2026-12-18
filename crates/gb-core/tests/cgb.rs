@@ -334,3 +334,111 @@ fn mooneye_rapid_toggle_passes_on_cgb() {
         "mooneye-test-suite/acceptance/timer/rapid_toggle.gb"
     ));
 }
+
+const ACID_MAX_FRAMES: usize = 600;
+
+fn color_screenshot_diffs(rom: &str, reference: &str) -> usize {
+    let mut gb = common::game_boy_with_model(common::load_rom(rom), Model::Cgb);
+    let expected = common::load_reference_rgba(reference);
+    let mut sink = common::ColorFrameSink::new();
+    assert_eq!(expected.len(), sink.pixels.len(), "reference size");
+    for _ in 0..ACID_MAX_FRAMES {
+        gb.run_frame(&mut sink, &mut NullAudio);
+        if sink.pixels == expected {
+            return 0;
+        }
+    }
+    sink.pixels
+        .iter()
+        .zip(&expected)
+        .filter(|(a, b)| a != b)
+        .count()
+}
+
+#[test]
+fn cgb_acid2_matches_the_reference_picture() {
+    assert_eq!(
+        color_screenshot_diffs("cgb-acid2/cgb-acid2.gbc", "cgb-acid2/cgb-acid2.png"),
+        0
+    );
+}
+
+#[test]
+fn same_suite_dma_passes() {
+    for rom in [
+        "same-suite/dma/gbc_dma_cont.gb",
+        "same-suite/dma/gdma_addr_mask.gb",
+        "same-suite/dma/hdma_lcd_off.gb",
+        "same-suite/dma/hdma_mode0.gb",
+    ] {
+        assert!(age_rom_passes(rom), "{rom}");
+    }
+}
+
+#[test]
+fn same_suite_palette_index_blocking_passes() {
+    assert!(age_rom_passes("same-suite/ppu/blocking_bgpi_increase.gb"));
+}
+
+#[test]
+fn mealybug_hdma_during_halt_passes() {
+    assert!(age_rom_passes(
+        "mealybug-tearoom-tests/dma/hdma_during_halt-C.gb"
+    ));
+}
+
+const HDMA_NOPS: usize = 200;
+const HDMA_SEARCH_T_CYCLES: u64 = 2 * FRAME_T_CYCLES as u64;
+const HDMA_BLOCK_BYTES: u16 = 16;
+const VRAM_START: u16 = 0x8000;
+
+fn hdma_machine() -> GameBoy<Vec<u8>, Vec<u8>> {
+    let program = Program::default()
+        .ld_a(0x01)
+        .store_io(0x51)
+        .ld_a(0x50)
+        .store_io(0x52)
+        .ld_a(0x80)
+        .store_io(0x53)
+        .ld_a(0x00)
+        .store_io(0x54)
+        .ld_a(0x80)
+        .store_io(0x55)
+        .raw(&[0x00; HDMA_NOPS]);
+    common::game_boy_with_model(program.rom(), Model::Cgb)
+}
+
+fn pc_after_first_copied_byte() -> u16 {
+    let mut gb = hdma_machine();
+    let mut elapsed: u64 = 0;
+    while gb.peek(VRAM_START) == 0 {
+        assert!(
+            elapsed < HDMA_SEARCH_T_CYCLES,
+            "no HDMA copy within the search limit"
+        );
+        elapsed += u64::from(gb.step());
+    }
+    gb.cpu_state().pc
+}
+
+#[test]
+fn run_until_stops_once_after_an_hdma_block_is_copied() {
+    let target = pc_after_first_copied_byte();
+    let mut hits = 0;
+    hdma_machine().run_until(&mut NullVideo, &mut NullAudio, |state| {
+        hits += usize::from(state.pc == target);
+        false
+    });
+    assert_eq!(hits, 1);
+
+    let mut gb = hdma_machine();
+    let outcome = gb.run_until(&mut NullVideo, &mut NullAudio, |state| state.pc == target);
+    assert!(outcome.stopped);
+    let copied: Vec<u8> = (0..HDMA_BLOCK_BYTES)
+        .map(|offset| gb.peek(VRAM_START + offset))
+        .collect();
+    let source: Vec<u8> = (0..HDMA_BLOCK_BYTES)
+        .map(|offset| gb.peek(0x0150 + offset))
+        .collect();
+    assert_eq!(copied, source);
+}

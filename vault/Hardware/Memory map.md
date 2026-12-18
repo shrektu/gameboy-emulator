@@ -1,6 +1,6 @@
 ---
 tags: [hardware, memory, bus]
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # Memory map
@@ -25,10 +25,12 @@ Part of [[Home]]. Reference for the 16-bit address space as the core models it. 
 | 0xFF40-0xFF45, 0xFF47-0xFF4B | LCDC, STAT, SCY, SCX, LY, LYC, BGP, OBP0, OBP1, WY, WX | `Ppu::read_register`, `write_register` | Plain registers, except LY (read-only) |
 | 0xFF46 | DMA | `Dma` ([[dma module]]) | Starts an OAM DMA transfer; reads back the last write, 0xFF after boot ([[OAM DMA]]) |
 | 0xFF4D, 0xFF4F, 0xFF56, 0xFF70, 0xFF72-0xFF75 | KEY1, VBK, RP, SVBK and the plain registers (CGB model only) | `CgbRegisters`, `Ppu` ([[cgb module]]) | [[CGB registers]]; open bus (0xFF) on a Dmg model |
+| 0xFF51-0xFF55 | HDMA1-HDMA5 (CGB model only) | `Hdma` ([[hdma module]]) | [[CGB DMA]] |
+| 0xFF68-0xFF6C | BCPS, BCPD, OCPS, OCPD, OPRI (CGB model only) | `Ppu::read_cgb_register`, `write_cgb_register` | [[CGB palettes]] |
 | 0xFF80-0xFFFE | HRAM, 127 bytes | array in `SystemBus` | |
 | 0xFFFF | IE | `InterruptController` | |
 | 0xFF10-0xFF3F | sound registers and wave RAM | `Apu` ([[apu module]]) | [[APU]]; unused addresses in the range read 0xFF |
-| everything else | not mapped | reads 0xFF, writes ignored | Includes 0xFF03, 0xFF08-0xFF0E, 0xFF4C (reads 0xFF on both models), and the rest of 0xFF4C-0xFF7F; HDMA FF51-FF55, palettes FF68-FF6C and PCM FF76-FF77 stay here until PR 2 and 3 |
+| everything else | not mapped | reads 0xFF, writes ignored | Includes 0xFF03, 0xFF08-0xFF0E, 0xFF4C (reads 0xFF on both models), and the rest of 0xFF4C-0xFF7F; PCM FF76-FF77 stays here until PR 3 |
 
 ## Behaviour in the core
 
@@ -42,7 +44,7 @@ Part of [[Home]]. Reference for the 16-bit address space as the core models it. 
 ## Not yet modelled
 
 - Bus conflicts during OAM DMA: only OAM is blocked ([[OAM DMA]]).
-- On a CGB: HDMA, palettes, OPRI and PCM registers (M11, PR 2 and 3); the renderer reading VRAM bank 1; a DMG compatibility mode. An OAM DMA from pages 0xE0-0xFF reads the WRAM mirror.
+- On a CGB: the PCM registers (M11, PR 3); a DMG compatibility mode. An OAM DMA from pages 0xE0-0xFF reads the WRAM mirror.
 - Boot ROM mapping: not planned ([[ADR-0007 Post-boot state instead of a boot ROM]]).
 
 ## Open questions

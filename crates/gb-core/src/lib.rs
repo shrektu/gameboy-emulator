@@ -8,6 +8,7 @@ mod cgb;
 mod cpu;
 mod debug;
 mod dma;
+mod hdma;
 mod interrupts;
 mod joypad;
 mod machine;

@@ -60,6 +60,7 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
 
     pub fn step(&mut self) -> u32 {
         let start = self.bus.t_cycles();
+        self.bus.begin_step();
         if self.bus.is_stalled() {
             self.bus.step_stall();
         } else {

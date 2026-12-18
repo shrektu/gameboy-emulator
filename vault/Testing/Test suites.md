@@ -1,6 +1,6 @@
 ---
 tags: [testing, suites]
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # Test suites
@@ -266,6 +266,7 @@ All through `GameBoy`. The DMG suites (blargg, mooneye, screenshots, audio, joyp
 
 - `tests/model.rs` (with and without the feature): the header exposes the CGB flag for 0x80 and 0xC0; a monochrome ROM selects Dmg; a forced Dmg overrides the flag; a CGB-flagged ROM selects Cgb with the feature and Dmg without it.
 - `tests/cgb.rs` (only with `--features cgb`, nine tests): blargg `cpu_instrs`, `instr_timing` and `mem_timing` pass on `Model::Cgb`; the post-boot registers (the ROM has header checksum 0, so it also checks that the zero-checksum rule is off); a hand-written ROM checks that WRAM banks (including echo RAM, bank 0 selecting 1) and VRAM banks keep separate contents and that SVBK, VBK, FF75, FF4C and an HDMA register read back with the right masks; after a speed switch twice as much CPU work fits in a frame while the reported frame length stays within 32 of 70,224, DIV runs twice as fast, and switching back restores both; with an armed STOP during visible drawing all 144 lines arrive in the frame and `run_until` calls `stop` once for that STOP; a held selected button leaves KEY1 armed and the speed unchanged; the AGE `spsw-div-cgbBCE` ROM passes.
+- M11 PR 2 added to `tests/cgb.rs`: `cgb_acid2_matches_the_reference_picture` (the milestone exit test: `common::ColorFrameSink` collects `to_rgba8888` pixels and `common::load_reference_rgba` decodes the reference picture; the run stops at the first matching frame, at most 600 frames), `same_suite_dma_passes` (`gbc_dma_cont`, `gdma_addr_mask`, `hdma_lcd_off`, `hdma_mode0`), `same_suite_palette_index_blocking_passes` (`ppu/blocking_bgpi_increase`) and `mealybug_hdma_during_halt_passes`, all with the Fibonacci check of `age_rom_passes`. Tried and failing: mealybug `dma/hdma_timing-C` ([[Test results]]).
 
 ### AGE speed-switch ROMs tried
 

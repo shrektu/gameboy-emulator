@@ -1,11 +1,11 @@
 ---
 tags: [project, roadmap, milestones]
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # Roadmap
 
-Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2026-12-17 (M0 to M3 and M5 to M9 merged, M4 deferred, M11 in progress: PR 1 of 4 implemented).
+Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2026-12-17 (M0 to M3 and M5 to M9 merged, M4 deferred, M11 in progress: PR 1 of 4 merged, PR 2 implemented).
 
 ## Milestones
 
@@ -22,7 +22,7 @@ Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2
 | M8 | Browser build | (no explicit test criterion in README) | Done: merged into `master` as PR #8 (merge `e3e24db`); the page runs ROMs with sound, keyboard, gamepad and battery saves ([[gb-web overview]]); checked with native tests and a headless browser script, not yet played by a person; GitHub Pages deploy deferred until the repository is public |
 | M9 | Debugger in the desktop app | (no explicit test criterion in README) | Done: three pull requests, all merged. PR 1 (core debug API and desktop thread refactor) merged as PR #9 (merge `f8de162`); PR 2 (the debugger window) merged as PR #10 (merge `51592f8`) ([[gb-desktop debugger overview]], [[Using the debugger]]); PR 3 (graphics viewer, [[gb-desktop debugger graphics module]]) merged as PR #11 (merge `5333e4e`) |
 | M10 | Handheld firmware on a dev board with LCD, I2S audio, SD card and ROM menu | (no explicit test criterion in README) | Not started |
-| M11 | Game Boy Color | Passes `cgb-acid2` | In progress: four pull requests, PR 1 implemented and not merged (the machine base, see M11 in detail) |
+| M11 | Game Boy Color | Passes `cgb-acid2` | In progress: four pull requests, PR 1 merged as PR #12 (merge `4faa526`), PR 2 implemented and not merged (colour picture, CGB DMA, hosts; `cgb-acid2` passes; see M11 in detail) |
 | M12 | Save states and link cable | (no explicit test criterion in README) | Not started |
 | M13 | Handheld PCB | (no explicit test criterion in README) | Not started |
 
@@ -168,10 +168,10 @@ Three pull requests ([[Changelog]]):
 
 Four pull requests ([[Changelog]]); all behind the `cgb` cargo feature, which hosts enable from PR 2 ([[ADR-0013 Console model as runtime data behind a cargo feature]]):
 
-1. Implemented, not merged: the machine base in `gb-core`: `Model`, WRAM and VRAM banks, KEY1 and the speed switch with its stall, double
+1. Merged as PR #12 (merge `4faa526`): the machine base in `gb-core`: `Model`, WRAM and VRAM banks, KEY1 and the speed switch with its stall, double
    speed, the serial fast clock, the small CGB registers and the CGB post-boot registers ([[model module]], [[cgb module]],
    [[CGB speed switch]]). No colour and no visible change. One of six AGE speed-switch ROMs passes ([[Test results]]).
-2. Colour PPU, HDMA and the hosts: tile and object attributes, VRAM bank 1, palettes, HDMA and the host changes that enable the feature.
+2. Implemented, not merged: colour PPU, CGB DMA and the hosts: tile and object attributes from VRAM bank 1, palettes, OPRI, GDMA and HDMA, and the host changes that enable the feature ([[CGB palettes]], [[CGB DMA]]). `cgb-acid2` passes; `hdma_timing-C` does not ([[Test results]]).
 3. APU differences of the CGB.
 4. Debugger support for the CGB state.
 

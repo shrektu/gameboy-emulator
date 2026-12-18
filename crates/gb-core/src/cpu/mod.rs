@@ -26,6 +26,7 @@ pub(crate) trait Bus {
     fn switch_speed(&mut self) -> bool {
         false
     }
+    fn set_halted(&mut self, _halted: bool) {}
     fn pending_interrupts(&self) -> u8;
     fn acknowledge_interrupt(&mut self, mask: u8);
 }
@@ -102,6 +103,7 @@ impl Cpu {
                 return;
             }
             self.state = CpuState::Running;
+            bus.set_halted(false);
         }
         if self.ime && bus.pending_interrupts() != 0 {
             self.dispatch_interrupt(bus);

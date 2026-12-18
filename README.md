@@ -6,6 +6,8 @@ STM32H7 second).
 
 Status: M9. The DMG core passes dmg-acid2, the blargg screenshot, timing and `dmg_sound` ROMs, the mooneye timer, interrupt, DMA, PPU and MBC1/MBC2/MBC5 tests, `mbc3-tester` and `rtc3test`, and runs MBC1, MBC2, MBC3 (with RTC) and MBC5 cartridges in the desktop app (`apps/gb-desktop`) and in the browser (`apps/gb-web`), both with sound, keyboard, gamepad and battery saves. The desktop app has a debugger window with a graphics viewer. The browser page has been checked with a headless browser script only; nobody has played a game in it yet.
 
+Game Boy Color (M11, in progress: PR 2 of 4): both apps now start a `.gbc` game in colour (the core's `cgb` feature is on there) and `cgb-acid2` matches its reference picture. DMG games stay grey, there is no compatibility mode for monochrome games on the Color model yet, and the CGB sound differences and the debugger support are still to come.
+
 ## Layout
 
 | Path | What | State |
@@ -93,7 +95,7 @@ that the desktop app can read: put it next to the ROM under the same name (`game
 - [x] M8: browser build
 - [x] M9: debugger in the desktop app
 - [ ] M10: handheld firmware on a dev board with LCD, I2S audio, SD card and ROM menu
-- [ ] M11: Game Boy Color; passes `cgb-acid2`
+- [ ] M11: Game Boy Color; passes `cgb-acid2` (colour picture and CGB DMA done; APU differences and debugger support pending)
 - [ ] M12: save states and link cable
 - [ ] M13: handheld PCB
 
