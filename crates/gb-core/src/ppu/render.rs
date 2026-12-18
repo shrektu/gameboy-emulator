@@ -52,14 +52,14 @@ pub(super) struct TileMapSpan {
 
 impl Ppu {
     pub(super) fn render_scanline(&mut self) {
-        if self.cgb_mode {
+        if self.state.cgb_mode {
             self.render_scanline_cgb();
             return;
         }
         let palettes = self.monochrome_palettes();
         let mut bg_colors = [TRANSPARENT_COLOR; SCREEN_WIDTH];
-        let blank = self.shade_pixel(&self.bg_palette, 0, 0);
-        self.line_buffer.fill(blank);
+        let blank = self.shade_pixel(&self.state.bg_palette, 0, 0);
+        self.state.line_buffer.fill(blank);
         if self.lcdc_flag(LCDC_BG_ENABLE_BIT) {
             self.render_bg(&mut bg_colors, &palettes.background);
             self.render_window(&mut bg_colors, &palettes.background);
@@ -71,10 +71,10 @@ impl Ppu {
 
     fn monochrome_palettes(&self) -> MonochromePalettes {
         MonochromePalettes {
-            background: self.shade_table(self.bgp, &self.bg_palette, 0),
+            background: self.shade_table(self.state.bgp, &self.state.bg_palette, 0),
             objects: [
-                self.shade_table(self.obp0, &self.obj_palette, 0),
-                self.shade_table(self.obp1, &self.obj_palette, 1),
+                self.shade_table(self.state.obp0, &self.state.obj_palette, 0),
+                self.shade_table(self.state.obp1, &self.state.obj_palette, 1),
             ],
         }
     }
@@ -88,7 +88,7 @@ impl Ppu {
     }
 
     fn shade_pixel(&self, source: &ColorPalette, palette: u8, shade: u8) -> Pixel {
-        if self.compat_mode {
+        if self.state.compat_mode {
             source.color(palette, shade)
         } else {
             DMG_SHADES[usize::from(shade)]
@@ -104,17 +104,17 @@ impl Ppu {
         TileMapSpan {
             map_base: self.tile_map_base(LCDC_BG_MAP_BIT),
             start_x: 0,
-            first_map_x: self.scx,
-            map_y: self.ly.wrapping_add(self.scy),
+            first_map_x: self.state.scx,
+            map_y: self.state.ly.wrapping_add(self.state.scy),
         }
     }
 
     pub(super) fn window_span(&self) -> Option<TileMapSpan> {
         self.is_window_visible_on_line().then(|| TileMapSpan {
             map_base: self.tile_map_base(LCDC_WINDOW_MAP_BIT),
-            start_x: usize::from(self.wx.saturating_sub(WINDOW_X_OFFSET)),
-            first_map_x: WINDOW_X_OFFSET.saturating_sub(self.wx),
-            map_y: self.window_line,
+            start_x: usize::from(self.state.wx.saturating_sub(WINDOW_X_OFFSET)),
+            first_map_x: WINDOW_X_OFFSET.saturating_sub(self.state.wx),
+            map_y: self.state.window_line,
         })
     }
 
@@ -134,7 +134,7 @@ impl Ppu {
         for (screen_x, bg_color) in bg_colors.iter_mut().enumerate().skip(span.start_x) {
             let color = self.tile_map_color(span.map_base, map_x, span.map_y);
             *bg_color = color;
-            self.line_buffer[screen_x] = palette[usize::from(color)];
+            self.state.line_buffer[screen_x] = palette[usize::from(color)];
             map_x = map_x.wrapping_add(1);
         }
     }
@@ -193,13 +193,13 @@ impl Ppu {
             if let Some(winner) = winner
                 && !(bg_enabled && winner.behind_bg && bg_colors[screen_x] != TRANSPARENT_COLOR)
             {
-                self.line_buffer[screen_x] = winner.pixel;
+                self.state.line_buffer[screen_x] = winner.pixel;
             }
         }
     }
 
     pub(super) fn object_tile_and_row(&self, obj: OamObject, height: u8) -> (usize, u8) {
-        let mut row = self.ly.wrapping_add(OBJ_Y_OFFSET).wrapping_sub(obj.y) & (height - 1);
+        let mut row = self.state.ly.wrapping_add(OBJ_Y_OFFSET).wrapping_sub(obj.y) & (height - 1);
         if (obj.attr & ATTR_Y_FLIP_BIT) != 0 {
             row = (height - 1) - row;
         }

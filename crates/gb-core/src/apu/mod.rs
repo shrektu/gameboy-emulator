@@ -3,6 +3,8 @@ mod length;
 mod mixer;
 mod noise;
 mod square;
+#[cfg(feature = "save-state")]
+mod state;
 mod wave;
 
 use crate::model::SoundQuirks;
@@ -80,6 +82,7 @@ const FRAME_SEQ_STEPS: u8 = 8;
 const DMG_NR50: u8 = 0x77;
 const DMG_NR51: u8 = 0xF3;
 
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct Apu {
     ch1: SquareChannel,
     ch2: SquareChannel,
@@ -94,7 +97,9 @@ pub(crate) struct Apu {
     frame_sequencer_lag: bool,
     deferred_frame_step: bool,
     last_t_cycle: u64,
+    #[cfg_attr(feature = "save-state", serde(skip, default = "state::empty_buffer"))]
     buffer: [[i16; 2]; AUDIO_BUFFER_SIZE],
+    #[cfg_attr(feature = "save-state", serde(skip))]
     buffer_len: usize,
 }
 

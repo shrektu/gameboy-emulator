@@ -40,6 +40,7 @@ const MINUTES_WRAP: u8 = 64;
 const HOURS_WRAP: u8 = 32;
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
 pub struct RtcState {
     pub seconds: u8,
     pub minutes: u8,
@@ -101,6 +102,7 @@ impl RtcState {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct Rtc {
     clock: RtcState,
     t_cycle_remainder: u32,
@@ -114,6 +116,11 @@ impl Rtc {
             t_cycle_remainder: 0,
             latch_armed: false,
         }
+    }
+
+    #[cfg(feature = "save-state")]
+    pub(crate) fn is_valid(&self) -> bool {
+        self.clock.sanitized() == self.clock && self.t_cycle_remainder < T_CYCLES_PER_RTC_TICK
     }
 
     pub(crate) fn tick(&mut self, t_cycles: u32) {

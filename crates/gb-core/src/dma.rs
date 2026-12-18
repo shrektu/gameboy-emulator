@@ -1,6 +1,7 @@
 const DMA_LENGTH: u8 = 160;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct Dma {
     register: u8,
     requested: Option<u8>,
@@ -16,6 +17,11 @@ impl Dma {
             starting: None,
             active: None,
         }
+    }
+
+    #[cfg(feature = "save-state")]
+    pub(crate) fn is_valid(&self) -> bool {
+        self.active.is_none_or(|(_, index)| index < DMA_LENGTH)
     }
 
     pub(crate) fn read(&self) -> u8 {

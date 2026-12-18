@@ -17,6 +17,7 @@ bitflags! {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct InterruptController {
     if_reg: u8,
     ie_reg: u8,

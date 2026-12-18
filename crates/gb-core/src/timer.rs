@@ -20,6 +20,7 @@ pub(crate) struct TimerEvents {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct Timer {
     counter: u16,
     tima: u8,
@@ -41,6 +42,12 @@ impl Timer {
             reloaded_this_cycle: false,
             div_apu_mask: BIT_12,
         }
+    }
+
+    #[cfg(feature = "save-state")]
+    pub(crate) fn is_valid(&self, double_speed: bool) -> bool {
+        let expected_mask = if double_speed { BIT_13 } else { BIT_12 };
+        self.tac <= TAC_MASK && self.div_apu_mask == expected_mask
     }
 
     pub(crate) fn set_double_speed(&mut self, double_speed: bool) {

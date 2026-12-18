@@ -11,8 +11,11 @@ const RAM_BANK_END: u16 = 0x5FFF;
 const ROM_BANK_HIGH_MASK: u8 = 0x01;
 const RAM_BANK_MASK: u8 = 0x0F;
 const RAM_BANK_RUMBLE_MASK: u8 = 0x07;
+#[cfg(feature = "save-state")]
+const ROM_BANK_MAX: u16 = 0x01FF;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct Mbc5 {
     rom_bank_mask: usize,
     ram_bank_mask: u8,
@@ -34,6 +37,14 @@ impl Mbc5 {
             rom_bank: 1,
             ram_bank: 0,
         }
+    }
+
+    #[cfg(feature = "save-state")]
+    pub(super) fn is_valid(&self, live: &Mbc5) -> bool {
+        self.rom_bank_mask == live.rom_bank_mask
+            && self.ram_bank_mask == live.ram_bank_mask
+            && self.rom_bank <= ROM_BANK_MAX
+            && self.ram_bank & !self.ram_bank_mask == 0
     }
 }
 

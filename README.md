@@ -8,6 +8,8 @@ Status: M9. The DMG core passes dmg-acid2, the blargg screenshot, timing and `dm
 
 Game Boy Color (M11, done): both apps start a `.gbc` game in colour (the core's `cgb` feature is on there) with VRAM DMA, double speed and the Color's sound differences, `cgb-acid2` matches its reference picture and blargg `cgb_sound` passes. The desktop debugger's Graphics tab shows both VRAM banks, the CGB palettes and the tile attributes. The speed switch pauses only the CPU, for 0x8000 M-cycles of the new speed, and four of the six AGE `spsw-*` ROMs pass (`spsw-tima-cgbE` and `spsw-mode0` do not). A monochrome game runs grey on the Game Boy model by default; to see it as the Color shows it (the default compatibility palettes: green and blue background, light-red objects), tick "Monochrome games in colour" in the desktop app's Emulation menu or on the web page before loading the ROM (it applies to the next ROM and the running game is not restarted; the web page remembers the choice). The Color's per-title palettes are not available, so every game gets the same default palettes. The other known gaps are listed in the vault.
 
+Save states (M12, in progress): the core can save the whole machine into a byte buffer and load it back (`save-state` cargo feature of `gb-core`, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)); the apps do not use it yet.
+
 ## Layout
 
 | Path | What | State |

@@ -23,8 +23,10 @@ bitflags! {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct Joypad {
     select: u8,
+    #[cfg_attr(feature = "save-state", serde(with = "crate::state::bits"))]
     pressed: Buttons,
 }
 
@@ -34,6 +36,11 @@ impl Joypad {
             select: P1_BOOT_SELECT,
             pressed: Buttons::empty(),
         }
+    }
+
+    #[cfg(feature = "save-state")]
+    pub(crate) fn is_valid(&self) -> bool {
+        self.select & !P1_SELECT_MASK == 0
     }
 
     pub(crate) fn read_p1(&self) -> u8 {

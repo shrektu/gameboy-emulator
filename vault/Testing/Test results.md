@@ -223,7 +223,7 @@ works as a whole, see [[Development]]).
 
 ## M11 (DMG compatibility mode)
 
-On `feature/cgb-compatibility-mode` (2026-12-18, from master `aa97056`): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo clippy -p gb-core --all-targets -- -D warnings` (with and without `--features cgb`), `cargo test --workspace --no-fail-fast`, `cargo test -p gb-core` (with and without the feature) pass; `gb-core` builds for the three cross targets with and without the feature; the web job's `pnpm install --frozen-lockfile`, `pnpm build:wasm`, `pnpm build` and `pnpm format:check` pass.
+On `feature/cgb-compatibility-mode` (2026-12-18, from master `aa97056`; merged as PR #17, merge `577abf7`): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo clippy -p gb-core --all-targets -- -D warnings` (with and without `--features cgb`), `cargo test --workspace --no-fail-fast`, `cargo test -p gb-core` (with and without the feature) pass; `gb-core` builds for the three cross targets with and without the feature; the web job's `pnpm install --frozen-lockfile`, `pnpm build:wasm`, `pnpm build` and `pnpm format:check` pass.
 
 Monochrome ROMs on `Model::Cgb` (before: full Color mode, after: compatibility mode):
 
@@ -235,3 +235,21 @@ Monochrome ROMs on `Model::Cgb` (before: full Color mode, after: compatibility m
 | mooneye `ppu/vblank_stat_intr-C` | Fail | Fail | PPU timing; unchanged |
 | mooneye `boot_regs-cgb`, `boot_div-cgbABCDE`, `rapid_toggle` | Pass | Pass | now run in the compatibility mode |
 | AGE `ncm` ROMs (BC variants) | not run | Fail | seven ROMs, see [[Test suites]]; the PPU timing is not bent |
+
+## M12 (save states, PR 1 of 3)
+
+On `feature/save-states` (2026-12-18, from master `577abf7`): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo clippy -p gb-core --all-targets -- -D warnings` with no features, `cgb`, `save-state` and `cgb,save-state` are clean; `cargo test --workspace --no-fail-fast` and `cargo test -p gb-core` with the four feature sets pass (`save-state`: 7 save-state tests, `cgb,save-state`: 10; the test file takes about 10 s, the hostile-data test about half of it). `gb-core` builds for `thumbv6m-none-eabi`, `thumbv8m.main-none-eabihf` and `wasm32-unknown-unknown` with no features, `cgb` and `cgb,save-state`.
+
+| Check | Result |
+| --- | --- |
+| Continuation after a load (dmg_sound, dmg-acid2, rtc3test, cgb-acid2, dmg-acid2 in compatibility mode, a synthetic Color ROM with speed switch, HDMA, sound and clock), save points at a frame boundary, inside a frame (`run_until`) and after bare `step`s | Pass: video and audio hashes of every frame, the re-saved state bytes, cartridge RAM and clock are identical |
+| State size (release, 30 frames in) | 50 329 bytes for a DMG ROM and 50 331 for a Color ROM with the `cgb` feature (about 17.5 KB without it), plus the cartridge RAM; `MAX_STATE_BYTES` is 181 915 with the feature |
+| ROM identifier | CRC-32 over the ROM: 6.7 ms for a 2 MiB ROM on the desktop (about 2 ms per MiB with the `crc` crate, 17 ms for 8 MiB; 3.4 ms with its `Table<16>`), paid on every save and load; save and load of a 32 KiB ROM take about 0.3 ms |
+| Speed | `run_frame` over 1500 frames of dmg-acid2, cgb-acid2 and cgb_sound: master and this branch with `save-state` on are equal within the noise of the machine (about 2.3 to 2.8 s each) |
+
+Fuzz campaigns (outside the repository, on a copy of `gb-core` built with overflow checks, 4 threads; the copy derives `Serialize` for the state so a field-level fuzzer can edit it):
+
+- Field-level sweep: every leaf of the decoded state of 196 seed states (14 ROM and model combinations, 7 save points each, plus a variant of each with CGB DMA mid-transfer) replaced by 85 extreme values, then re-sealed with a correct checksum: 488 089 cases of 4.09 million possible in 580 s (about 12 %), 91 087 accepted, 351 581 not decodable, 0 panics, 0 hangs. Random combinations of the same edits: 501 894 cases in 300 s, 0 panics. Accepted states are run for two frames and re-saved; the re-saved state is loaded again (idempotence).
+- Byte-level mutation (flips, inserts, truncation, resealed): 55 263 cases in 150 s, 23 539 accepted, 0 panics, 0 hangs. This fuzzer cannot reach large varint values and did not find a deliberately removed validator, so it is only a smoke test.
+- Checking the fuzzer: the sweep was run on copies with one validator removed. It reported a panic (add with overflow) for the CGB DMA destination, the PPU line number and the mixer accumulator range, an index out of bounds for the VRAM bank, and a hang for the APU catch-up distance. It did not report the RTC T-cycle remainder (the loop that consumes it runs at most about a thousand times, a cost in time and not a panic; the validator only keeps the state meaningful). A first version of the sweep missed the CGB DMA destination because no seed had a transfer in progress; the seed variants were added after that.
+- Largest re-saved state seen: 83 131 bytes, far below `MAX_STATE_BYTES` (a ROM with 32 KiB cartridge RAM).

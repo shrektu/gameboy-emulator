@@ -21,6 +21,7 @@ const NORMAL_UNITS_PER_M_CYCLE: u8 = 4;
 const DOUBLE_UNITS_PER_M_CYCLE: u8 = 2;
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct CgbRegisters {
     locked: bool,
     double_speed: bool,
@@ -39,6 +40,13 @@ impl CgbRegisters {
             locked,
             ..CgbRegisters::default()
         }
+    }
+
+    #[cfg(feature = "save-state")]
+    pub(crate) fn is_valid(&self, locked: bool) -> bool {
+        self.locked == locked
+            && self.wram_bank <= SVBK_MASK
+            && !(locked && (self.double_speed || self.switch_armed))
     }
 
     fn is_locked(&self, address: u16) -> bool {

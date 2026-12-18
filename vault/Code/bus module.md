@@ -103,3 +103,10 @@ No unit tests of its own; exercised through the blargg, mooneye and joypad tests
 
 - `SystemBus::new` computes `ColorMode` from the model and the header ([[model module]]) and keeps it; `is_compatibility_mode()` is what `GameBoy::is_compatibility_mode()` returns ([[machine module]]). The PPU gets the mode, `CgbRegisters::new(locked)` is locked in the compatibility mode, and the serial port is built from the Dmg `ModelSpec` values there (SC reads 0x7E).
 - `read_model_register` and `write_model_register` dispatch HDMA1-5 only in the Color mode; in the compatibility mode they read 0xFF and ignore writes, so no HDMA starts. VBK goes to the PPU, which keeps bank 0 and reads 0xFE; the palette index and data registers go to the PPU too ([[ppu module]]).
+
+## Save states (feature `save-state`)
+
+`bus/state.rs` holds `SystemBus::parts` (the borrowed state for `save_state`), `is_valid_parts` (the bus-level rules: stall length,
+halted flag equal to the CPU mode, DIV-APU mask equal to the speed, the Color registers and CGB DMA idle where the mode has none,
+the APU no further than 65 536 T-cycles behind the bus clock (always 0 for a machine that is driven through the public API, because `step` catches the APU up; the bound only limits the catch-up loop of a hostile file), and every module's own `is_valid`), `restore_parts` and the byte runs
+HRAM, WRAM, VRAM and cartridge RAM (`bulk_sections`, `restore_bulk`). See [[state module]].

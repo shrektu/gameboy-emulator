@@ -9,6 +9,7 @@ pub(crate) enum ControlWrite {
 }
 
 #[derive(Copy, Clone)]
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct LengthCounter {
     max: u16,
     counter: u16,
@@ -29,6 +30,11 @@ impl LengthCounter {
             counter: DMG_COUNTER,
             ..Self::new(max)
         }
+    }
+
+    #[cfg(feature = "save-state")]
+    pub(crate) fn is_valid(&self, max: u16) -> bool {
+        self.max == max && self.counter <= max
     }
 
     pub(crate) fn power_off(&mut self, clear: bool) {

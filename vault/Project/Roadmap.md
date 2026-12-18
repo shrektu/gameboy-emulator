@@ -5,7 +5,7 @@ updated: 2026-12-18
 
 # Roadmap
 
-Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2026-12-18 (M0 to M3 and M5 to M9 merged, M4 deferred, M11 complete: PR 1 to PR 4 of 4 merged; the known-gaps fix merged as PR #16; the DMG compatibility mode is in progress).
+Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2026-12-18 (M0 to M3 and M5 to M9 merged, M4 deferred, M11 complete: PR 1 to PR 4 of 4 merged; the known-gaps fix merged as PR #16; the DMG compatibility mode merged as PR #17, merge `577abf7`; M12 in progress, PR 1 of 3).
 
 ## Milestones
 
@@ -23,7 +23,7 @@ Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2
 | M9 | Debugger in the desktop app | (no explicit test criterion in README) | Done: three pull requests, all merged. PR 1 (core debug API and desktop thread refactor) merged as PR #9 (merge `f8de162`); PR 2 (the debugger window) merged as PR #10 (merge `51592f8`) ([[gb-desktop debugger overview]], [[Using the debugger]]); PR 3 (graphics viewer, [[gb-desktop debugger graphics module]]) merged as PR #11 (merge `5333e4e`) |
 | M10 | Handheld firmware on a dev board with LCD, I2S audio, SD card and ROM menu | (no explicit test criterion in README) | Not started |
 | M11 | Game Boy Color | Passes `cgb-acid2` | Done in four pull requests: PR 1 merged as PR #12 (merge `4faa526`), PR 2 as PR #13 (merge `5c33499`; colour picture, CGB DMA, hosts; `cgb-acid2` passes), PR 3 as PR #14 (merge `152a05f`; CGB sound differences, PCM12 and PCM34; blargg `cgb_sound` 01-12 pass), PR 4 as PR #15 (merge `fd7065a`; the Color in the debugger's Graphics tab); see M11 in detail |
-| M12 | Save states and link cable | (no explicit test criterion in README) | Not started |
+| M12 | Save states and link cable | (no explicit test criterion in README) | In progress. PR 1 of 3, on `feature/save-states`: the save-state core in `gb-core` (`save_state`, `load_state`, feature `save-state`; [[state module]], [[ADR-0014 Save state format and loading rules]]); the apps (slots, menu, IndexedDB) and the link cable follow. Criterion used for PR 1: a machine that loads a state continues exactly like the original on real test ROMs, and no state, however damaged, panics the core |
 | M13 | Handheld PCB | (no explicit test criterion in README) | Not started |
 
 Open question: milestones without a measurable criterion need one before they start (for example frame
@@ -175,7 +175,7 @@ Four pull requests ([[Changelog]]); all behind the `cgb` cargo feature, which ho
 3. Merged as PR #14 (merge `152a05f`): the CGB sound differences: length counters cleared on power off and NRx1 writes ignored while off, wave RAM readable and writable at any time while channel 3 plays, no wave RAM corruption on a retrigger, and PCM12 and PCM34 ([[APU]], [[apu module]]). blargg `cgb_sound` 01-12 pass ([[Test results]]).
 4. Merged as PR #15 (merge `fd7065a`): debugger support for the CGB state: a read-only debug API for the VRAM banks and the palette RAMs, and a Graphics tab that shows both banks, the CGB palettes and the tile attributes ([[gb-desktop debugger graphics module]]).
 
-Known-gaps fix after PR 4: merged as PR #16 (merge `aa97056`). The DMG compatibility mode (a monochrome game on the Color model, an option in both hosts) is on `feature/cgb-compatibility-mode`.
+Known-gaps fix after PR 4: merged as PR #16 (merge `aa97056`). The DMG compatibility mode (a monochrome game on the Color model, an option in both hosts) is merged as PR #17 (merge `577abf7`).
 
 Open gaps after M11: no per-title compatibility palettes for monochrome games on the Color model (every game gets the default palettes; the only public table found does not allow automated access); no colour correction; mid-scanline palette and attribute changes are not seen; a CGB DMA byte written during mode 3 is dropped; `hdma_timing-C` fails; two of the six AGE speed-switch ROMs fail (`spsw-tima-cgbE` by design, the model is CGB C, and `spsw-mode0`, see [[CGB speed switch]]); `vblank_stat_intr-C` and the AGE `ncm` ROMs of the C model fail; the debugger shows one moment of the registers, not mid-frame effects ([[Test results]], [[Changelog]]).
 

@@ -11,8 +11,10 @@ bitflags! {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct Registers {
     pub(crate) a: u8,
+    #[cfg_attr(feature = "save-state", serde(with = "crate::state::bits"))]
     pub(crate) f: Flags,
     pub(crate) b: u8,
     pub(crate) c: u8,

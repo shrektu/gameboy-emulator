@@ -115,3 +115,11 @@ Still failing and not required: `ppu/intr_2_mode0_timing_sprites`, `ppu/lcdon_ti
 - `Ppu::new(mode: ColorMode)` replaces `new(cgb_mode)`. `cgb_mode` is true only for `ColorMode::Color`; the new field `compat_mode` is true for `Compatibility`. In the compatibility mode the two `ColorPalette`s start as `ColorPalette::preloaded(...)`: the defaults at the front, white after them, auto-increment on and the index after the last written byte, which is BCPS 0xC8 and OCPS 0xD0 as `boot_hwio-C` reads.
 - `render_scanline` still branches once per line on `cgb_mode`. The monochrome path now builds a `MonochromePalettes` per line: a four-entry `ShadeTable` for the background (BGP) and one for each object palette (OBP0, OBP1), each shade mapped through `DMG_SHADES` on the Dmg model or through the palette memory (background palette 0, object palette 0 or 1, the shade as colour index) in the compatibility mode. `apply_palette` is gone. The blank line (LCDC bit 0 clear) is `DMG_SHADES[0]` or colour 0 of background palette 0. Tile attributes, VRAM bank 1 and the OAM CGB bits are never read in this path; `is_window_visible_on_line` and `object_priority_by_x` keep their DMG meaning because `cgb_mode` is false.
 - Access: `write_vram_bank` changes the bank only when `cgb_mode` is set (so VBK reads 0xFE in the compatibility mode); BCPD and OCPD reads return 0xFF and writes are ignored in the compatibility mode (`is_palette_data_blocked`), and the index registers still work and auto-increment. `debug_bg_palette` and `debug_obj_palette` return the real bytes in both Color modes.
+
+## Save states (feature `save-state`)
+
+`Ppu` is `{ vram, state: PpuState }`: the VRAM banks stay outside the part that `serde` decodes, so a load never builds a 16 KiB
+temporary. `PpuState` holds every other field (registers, OAM, the two palette memories, the line in progress with its objects,
+the window line counter, the pending line and the line buffer); `render_enabled` is not saved. `PpuState::is_valid` (in
+`ppu/state.rs`) checks LY, the dot, the mode, the mode 3 length, the object count, the VRAM bank, the palette indexes and the pending
+line, and compares the colour-mode flags with the machine's. See [[state module]].

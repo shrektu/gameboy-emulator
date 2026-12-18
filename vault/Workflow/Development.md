@@ -29,6 +29,9 @@ cargo build -p gb-core --target wasm32-unknown-unknown
 
 These are the commands in `README.md` and, in this order, the steps of the CI job `check`.
 
+CI also runs clippy and the `gb-core` tests with `--features save-state` and `--features cgb,save-state` (after the `cgb` ones),
+and builds `gb-core` with `--features cgb,save-state` for the three cross targets (M12).
+
 ## Building the desktop app
 
 `apps/gb-desktop` uses gilrs, which needs the libudev headers on Linux (`libudev-dev` on Debian-based systems).

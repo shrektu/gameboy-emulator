@@ -15,6 +15,8 @@ const MODE_HBLANK_BIT: u8 = 0x80;
 const LENGTH_MASK: u8 = 0x7F;
 const FINISHED_LENGTH: u8 = 0x7F;
 const INACTIVE_BIT: u8 = 0x80;
+#[cfg(feature = "save-state")]
+const MAX_TRANSFER_BYTES: u16 = 128 * BLOCK_BYTES;
 const BYTE_SHIFT: u32 = 8;
 const LOW_BYTE_MASK: u16 = 0x00FF;
 const HIGH_BYTE_MASK: u16 = 0xFF00;
@@ -26,6 +28,7 @@ pub(crate) struct Transfer {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct Hdma {
     source: u16,
     destination: u16,
@@ -47,6 +50,14 @@ impl Hdma {
             bytes_left: 0,
             handshake_left: 0,
         }
+    }
+
+    #[cfg(feature = "save-state")]
+    pub(crate) fn is_valid(&self) -> bool {
+        self.destination < DESTINATION_END
+            && self.length <= FINISHED_LENGTH
+            && self.bytes_left <= MAX_TRANSFER_BYTES
+            && self.handshake_left <= BLOCK_HANDSHAKE_M_CYCLES
     }
 
     pub(crate) fn read(&self, address: u16) -> u8 {

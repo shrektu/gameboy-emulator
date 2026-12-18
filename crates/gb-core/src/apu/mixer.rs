@@ -9,8 +9,16 @@ const HPF_MIN_COEFF: i64 = 1;
 const HPF_MAX_COEFF: i64 = 1 << HPF_FRAC_BITS;
 const VOLUME_MASK: u8 = 0x07;
 const LEFT_VOLUME_SHIFT: u8 = 4;
+#[cfg(feature = "save-state")]
+const MAX_ACCUM_COUNT: i32 = 1024;
+#[cfg(feature = "save-state")]
+const MAX_ACCUM: i32 = 480 * MAX_ACCUM_COUNT;
+#[cfg(feature = "save-state")]
+const MAX_CAP: i64 = 1 << 31;
 
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct Mixer {
+    #[cfg_attr(feature = "save-state", serde(skip))]
     sample_rate: u32,
     phase: u32,
     accum_left: i32,
@@ -18,6 +26,7 @@ pub(crate) struct Mixer {
     accum_count: i32,
     cap_left: i64,
     cap_right: i64,
+    #[cfg_attr(feature = "save-state", serde(skip))]
     hpf_coeff: i64,
 }
 
@@ -36,6 +45,22 @@ impl Mixer {
             cap_right: 0,
             hpf_coeff,
         }
+    }
+
+    #[cfg(feature = "save-state")]
+    pub(super) fn is_valid(&self) -> bool {
+        self.phase < T_CYCLES_PER_SECOND
+            && (0..=MAX_ACCUM_COUNT).contains(&self.accum_count)
+            && (-MAX_ACCUM..=MAX_ACCUM).contains(&self.accum_left)
+            && (-MAX_ACCUM..=MAX_ACCUM).contains(&self.accum_right)
+            && (-MAX_CAP..=MAX_CAP).contains(&self.cap_left)
+            && (-MAX_CAP..=MAX_CAP).contains(&self.cap_right)
+    }
+
+    #[cfg(feature = "save-state")]
+    pub(super) fn keep_output_rate_of(&mut self, live: &Mixer) {
+        self.sample_rate = live.sample_rate;
+        self.hpf_coeff = live.hpf_coeff;
     }
 
     pub(crate) fn push_t_cycle(

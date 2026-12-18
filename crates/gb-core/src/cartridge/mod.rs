@@ -6,12 +6,16 @@ mod mbc3;
 mod mbc5;
 mod rom_only;
 mod rtc;
+#[cfg(feature = "save-state")]
+mod state;
 
 use core::fmt;
 use core::ops::{Deref, DerefMut};
 
 use banking::Mbc;
 pub use header::CartridgeHeader;
+#[cfg(feature = "save-state")]
+pub(crate) use header::MAX_RAM_SIZE;
 use header::{
     TYPE_MBC1, TYPE_MBC1_RAM, TYPE_MBC1_RAM_BATTERY, TYPE_MBC2, TYPE_MBC2_BATTERY, TYPE_MBC3,
     TYPE_MBC3_RAM, TYPE_MBC3_RAM_BATTERY, TYPE_MBC3_TIMER_BATTERY, TYPE_MBC3_TIMER_RAM_BATTERY,
@@ -65,7 +69,8 @@ impl fmt::Display for CartridgeError {
     }
 }
 
-enum Mapper {
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
+pub(crate) enum Mapper {
     RomOnly(RomOnly),
     Mbc1(Mbc1),
     Mbc2(Mbc2),

@@ -319,3 +319,18 @@ Pass condition as above (BC, DE, HL = 3, 5, 8, 13, 21, 34 at `ld b,b`). None of 
 - `stat-interrupt/stat-int-ncmBCE`: fails; the STAT interrupt dots.
 - The `E` ROMs (`oam-read-ncmE`, `stat-mode-ncmE`) fail and `ly-ncmE` passes; the model is C, so none of them counts.
 - Cause: not analysed per ROM. The compatibility mode uses the same PPU timing as the Color mode and the timing is not changed for these ROMs.
+
+## Save state tests (M12, PR 1)
+
+In `crates/gb-core/tests/save_state.rs` (feature `save-state`; the Color and compatibility cases also need `cgb`), through `GameBoy::save_state` and `GameBoy::load_state` only. A continuation test saves a machine, loads the state into a fresh machine of the same ROM, runs both for the same frames and compares a hash of every frame's video and audio, the re-saved bytes, the cartridge RAM and the clock. The save points are a frame boundary, four `run_until` stops inside a frame and three bare `step` points (for those the audio is compared from the second frame on: pending samples are dropped by design, see [[ADR-0014 Save state format and loading rules]]).
+
+- `dmg_game_with_sound_continues_after_a_load`: blargg `dmg_sound`.
+- `dmg_graphics_continue_after_a_load`: `dmg-acid2`.
+- `a_long_run_of_bare_steps_still_saves_a_loadable_state`: a ROM that writes DIV in a tight loop, 60 000 bare steps, save, load, continue (the APU must not lag the bus clock).
+- `mbc3_ram_and_clock_continue_after_a_load`: `rtc3test` (MBC3 with the clock).
+- `color_game_continues_after_a_load`: `cgb-acid2` on `Model::Cgb`.
+- `compatibility_mode_continues_after_a_load`: `dmg-acid2` on `Model::Cgb`.
+- `speed_switch_hdma_sound_and_clock_continue_after_a_load`: a 112-byte synthetic ROM built in the test (MBC3 with RAM and clock, sound on, a speed switch, HBlank CGB DMA) so that every Color-only part of the state is non-trivial.
+- `a_state_of_another_game_is_rejected`, `a_state_that_does_not_fit_the_machine_or_the_format_is_rejected` (patched header fields with a re-sealed checksum: `OtherModel`, `OtherBuild`, `OtherGame`, `WrongRamSize`, `UnsupportedVersion`, `NotASaveState`, truncated and header-only states as `Damaged`; the machine is unchanged afterwards), `a_buffer_that_is_too_small_is_reported_and_left_alone`.
+- `damaged_and_hostile_states_never_panic_and_never_change_the_machine_on_error`: flips at a stride of 131 positions and 300 random flips; with the old checksum every state must be rejected, with a re-sealed checksum it must be rejected or load and run three frames; after an error the machine equals its state before the call.
+- Outside the repository (not in CI): a field-level fuzzer replaces every leaf of the decoded state with extreme values and a byte-level fuzzer flips bytes; results in [[Test results]].

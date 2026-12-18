@@ -15,6 +15,8 @@ mod machine;
 mod model;
 mod ppu;
 mod serial;
+#[cfg(feature = "save-state")]
+mod state;
 mod timer;
 pub mod video;
 
@@ -23,3 +25,5 @@ pub use debug::{CpuMode, CpuSnapshot, RunOutcome};
 pub use joypad::Buttons;
 pub use machine::GameBoy;
 pub use model::{Model, PALETTE_RAM_BYTES};
+#[cfg(feature = "save-state")]
+pub use state::{MAX_STATE_BYTES, StateError};

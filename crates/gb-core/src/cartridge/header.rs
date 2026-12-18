@@ -30,6 +30,9 @@ const RAM_32_KIB: usize = 32 * 1024;
 const RAM_64_KIB: usize = 64 * 1024;
 const RAM_128_KIB: usize = 128 * 1024;
 
+#[cfg(feature = "save-state")]
+pub(crate) const MAX_RAM_SIZE: usize = RAM_128_KIB;
+
 const TYPE_ROM_ONLY: u8 = 0x00;
 pub(crate) const TYPE_MBC1: u8 = 0x01;
 pub(crate) const TYPE_MBC1_RAM: u8 = 0x02;

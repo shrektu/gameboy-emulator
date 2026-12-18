@@ -26,6 +26,7 @@ const DUTY_TABLE: [[u8; 8]; 4] = [
     [0, 1, 1, 1, 1, 1, 1, 0],
 ];
 
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct SquareChannel {
     pub(crate) enabled: bool,
     duty_pos: u8,
@@ -97,6 +98,16 @@ impl SquareChannel {
             nrx4: Self::DMG_NRX4,
             ..Self::new(false)
         }
+    }
+
+    #[cfg(feature = "save-state")]
+    pub(crate) fn is_valid(&self, has_sweep: bool) -> bool {
+        self.has_sweep == has_sweep
+            && self.duty_pos < DUTY_STEPS
+            && self.frequency <= MAX_FREQUENCY
+            && self.sweep_timer <= SWEEP_DEFAULT_PERIOD
+            && self.length.is_valid(MAX_LENGTH)
+            && self.envelope.is_valid()
     }
 
     pub(crate) fn power_off(&mut self, clear_length: bool) {

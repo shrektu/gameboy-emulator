@@ -16,6 +16,7 @@ const CANCELLED_DISPATCH_VECTOR: u16 = 0x0000;
 const FIELD_MASK: u8 = 0x07;
 const MIDDLE_FIELD_SHIFT: u8 = 3;
 
+pub(super) const IME_DELAY_M_CYCLES: u8 = 2;
 const BOOT_SP: u16 = 0xFFFE;
 const BOOT_PC: u16 = 0x0100;
 
@@ -32,6 +33,7 @@ pub(crate) trait Bus {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) enum CpuState {
     Running,
     Halted,
@@ -39,6 +41,7 @@ pub(crate) enum CpuState {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct Cpu {
     pub(crate) registers: Registers,
     pub(crate) ime: bool,
@@ -76,6 +79,11 @@ impl Cpu {
             ime_delay: 0,
             halt_bug: false,
         }
+    }
+
+    #[cfg(feature = "save-state")]
+    pub(crate) fn is_valid(&self) -> bool {
+        self.ime_delay <= IME_DELAY_M_CYCLES
     }
 
     pub(crate) fn snapshot(&self) -> CpuSnapshot {

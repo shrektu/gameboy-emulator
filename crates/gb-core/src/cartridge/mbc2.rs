@@ -11,6 +11,7 @@ const RAM_HIGH_NIBBLE: u8 = 0xF0;
 const RAM_LOW_NIBBLE_MASK: u8 = 0x0F;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "save-state", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct Mbc2 {
     rom_bank_mask: usize,
     ram_enabled: bool,
@@ -24,6 +25,11 @@ impl Mbc2 {
             ram_enabled: false,
             rom_bank: 1,
         }
+    }
+
+    #[cfg(feature = "save-state")]
+    pub(super) fn is_valid(&self, live: &Mbc2) -> bool {
+        self.rom_bank_mask == live.rom_bank_mask && (1..=ROM_BANK_MASK).contains(&self.rom_bank)
     }
 }
 

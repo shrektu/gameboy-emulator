@@ -31,7 +31,7 @@ different target with different profiles. It depends on `gb-core` by path.
 
 | Module | Responsibility |
 | --- | --- |
-| `machine` | `GameBoy`, the only public entry point: construction, `run_frame`, `run_until`, `cpu_state`, `peek`, `step`, input, save RAM |
+| `machine` | `GameBoy`, the only public entry point: construction, `run_frame`, `run_until`, `cpu_state`, `peek`, `step`, input, save RAM, and with the `save-state` feature `save_state` and `load_state` |
 | `cpu` | SM83 interpreter, generic over a `Bus` trait (`read`, `write`, `idle`, pending interrupts); knows nothing else |
 | `bus` | memory map and I/O register dispatch; owns the peripherals; implements `cpu::Bus` |
 | `cartridge` | header parsing and mappers (ROM only, MBC1, MBC2, MBC3 with RTC, MBC5) |
@@ -44,6 +44,7 @@ different target with different profiles. It depends on `gb-core` by path.
 | `cgb` | CGB-only registers: KEY1 and the speed state, SVBK, RP and the plain registers FF72 to FF75 |
 | `dma` | OAM DMA transfer: start delay, one byte per M-cycle, OAM blocked while active |
 | `video` | pixel type (`u16`, RGB555), DMG palettes, conversions to RGBA8888 and RGB565 |
+| `state` | `save-state` feature only: `StateError`, the file header, the CRC-32, and the `Parts` that `serde` and `postcard` write; every module that holds run-time state derives `Serialize` and `Deserialize` and has one `is_valid` function that rejects values the machine cannot hold |
 
 ### Host API
 
@@ -148,13 +149,87 @@ different target with different profiles. It depends on `gb-core` by path.
 - The PPU keeps mode timing, LY and STAT interrupts exact to the dot, and draws a whole scanline at once
   when mode 3 ends. A pixel-FIFO renderer can later replace the scanline renderer inside `ppu` without
   touching any other module.
-- The APU catches up on its register accesses, before every frame-sequencer step (the timer's DIV bit-12 falling edge, also on DIV writes), after every CPU step inside `run_frame`/`skip_frame`, and at the end of a frame. Channels are clocked only while NR52 power is on, and the core starts in the DMG post-boot APU state.
+- The APU catches up on its register accesses, before every frame-sequencer step (the timer's DIV bit-12 falling edge, also on DIV writes), at the end of every `step` (so the APU never lags the bus clock between calls), and so inside `run_frame`/`skip_frame`, and at the end of a frame. Channels are clocked only while NR52 power is on, and the core starts in the DMG post-boot APU state.
 - Sound differences of the Cgb model are two `SoundQuirks` flags in `ModelSpec`, handed to `Apu::new` and checked only on register accesses and on NR52 power off, never in the per-sample path. `length_follows_power`: powering off also clears the length counters and, while the power is off, writes to NRx1 are ignored (the Dmg model keeps the counters and still accepts the writes). `wave_access_window` (off on the Cgb model): without it the CPU reaches the byte channel 3 is playing at any time while the channel is on, and a trigger while playing does not corrupt wave RAM. PCM12 and PCM34 (FF76, FF77, Cgb only, read only; open bus on the Dmg model) return the channel outputs as 4-bit digital levels (channel 1 or 3 in the low nibble, 2 or 4 in the high nibble, 0 for a channel that is off or has its DAC off). blargg `cgb_sound` 01-12 pass on `Model::Cgb`.
 - A halted CPU performs the opcode read every M-cycle, so leaving HALT costs no extra cycle; with IME=1 the
   interrupt dispatch starts right after it (checked by the mooneye `halt_ime0_nointr_timing`,
   `halt_ime1_timing2-GS` and `di_timing-GS` ROMs).
 - Reason: this is the accuracy the timing test ROMs check, at a cost a Cortex-M33 can pay. Drawing dot
   by dot is not affordable on the handheld.
+
+### Save states
+
+- The `save-state` cargo feature (off by default) adds `GameBoy::save_state(&self, out: &mut [u8]) -> Result<usize, StateError>`
+  (bytes written), `GameBoy::load_state(&mut self, data: &[u8]) -> Result<(), StateError>`, the constant `MAX_STATE_BYTES`
+  (a buffer of that size always suffices) and `StateError`. The feature enables the optional dependencies `serde` (derive, no
+  `std`), `postcard` 1.1.3, `serde-big-array` and `crc` 3 (CRC-32/ISO-HDLC, default features off); all four build for `thumbv6m-none-eabi` without an allocator. Without the
+  feature the core compiles to what it was and keeps `bitflags` as its only dependency.
+- A state is self-contained except for three things the loading machine keeps: the ROM (never in the file), the values fixed
+  by the model (`ModelSpec`) and the sample rate of the audio output (the mixer's phase and filter are saved, the rate and the
+  filter coefficient derived from it are not). Everything that influences later frames, cycles or audio is saved: the CPU
+  including the pending EI delay and the HALT bug, the interrupt controller, the timer with its reload state, the serial port,
+  OAM DMA, CGB DMA, the Color registers and the speed switch, the PPU with the line in progress, the objects found for it, the
+  window line counter, the palette memories and the lines already drawn but not yet delivered, the APU with every channel,
+  the frame sequencer, the speed-switch lag bit and the mixer's accumulators and high-pass filter, the mapper registers, the
+  clock, the cartridge RAM, HRAM, WRAM and VRAM, `frame_cycles` and the pause of a running speed switch.
+- Audio frames that `step` has produced but nobody has taken yet are not saved and the loading machine starts with an empty
+  buffer. `run_frame`, `skip_frame` and `run_until` hand every sample over before they return, so a host that saves between
+  its frame calls loses nothing; after a plain `step` the samples belong to the past of the saved machine, and replaying them
+  into the timeline that loads the state would be wrong.
+- File layout (little endian, `crates/gb-core/src/state/header.rs`):
+
+  | Offset | Size | Field |
+  | --- | --- | --- |
+  | 0 | 4 | magic `GBST` |
+  | 4 | 2 | format version (`FORMAT_VERSION`, currently 1) |
+  | 6 | 1 | colour mode: 0 monochrome, 1 compatibility, 2 colour |
+  | 7 | 1 | memory layout: WRAM banks times 16 plus VRAM banks (0x21 without the `cgb` feature, 0x82 with it) |
+  | 8 | 4 | CRC-32 of the whole ROM |
+  | 12 | 4 | ROM length |
+  | 16 | 4 | cartridge RAM length |
+  | 20 | 4 | length of the payload |
+  | 24 | payload | `postcard` encoding of the registers and small memories (about 1 KiB) |
+  | | 127 | HRAM |
+  | | WRAM, VRAM | 8 KiB each without the `cgb` feature, 32 KiB and 16 KiB with it |
+  | | RAM length | cartridge RAM |
+  | end - 4 | 4 | CRC-32 of everything before it |
+
+  A DMG state is about 17 560 bytes without the `cgb` feature (the payload is about 1 KiB), 50 329 bytes with it, a Color state 50 331 bytes, plus the cartridge
+  RAM. The CRC is the common reflected CRC-32 (polynomial 0xEDB88320, as in zip), computed by the `crc` crate with its one-KiB byte table. Reading the ROM identifier costs one pass
+  over the ROM (about 2 ms per MiB on a desktop in release mode, so about 17 ms for the largest 8 MiB ROM; a handheld pays it
+  from flash on every save and load).
+- `load_state` checks in this order, so that the first wrong thing is the one reported: magic (`NotASaveState`), format
+  version (`UnsupportedVersion`), colour mode (`OtherModel`; a state of the compatibility mode loads only into a machine in
+  that mode), memory layout (`OtherBuild`: a state from a build with the `cgb` feature does not load into one without it and
+  the other way round; the arrays have other sizes and the states are not converted), RAM length (`WrongRamSize`), ROM
+  identifier (`OtherGame`), then the checksum, the payload and the validation (`Damaged`).
+- Load is all or nothing. The payload decodes into a `Parts` value of about 3 KiB (never the 32 KiB WRAM or the 16 KiB VRAM:
+  the three large memories are plain byte runs that are checked for length only and copied after the validation), every
+  field is validated against the machine, and only then does an infallible commit assign the parts and copy the memories.
+  After any error the machine is unchanged.
+- The core never panics on a state with a correct checksum. Types that cannot hold a bad value (`bool`, enums such as the CPU
+  mode, the mapper variant and the colour mode, `Flags` that reject unknown bits) are refused by `postcard` while decoding; the
+  rest is checked by one `is_valid` per module, called from `SystemBus::is_valid_parts` and `GameBoy::load_state`: CPU (EI delay),
+  timer (TAC, DIV-APU mask equal to the speed), serial (counter, fast clock equal to the machine's), joypad (select bits),
+  OAM DMA (index below 160), CGB DMA (destination below 0x2000, length, remaining bytes, handshake; idle unless the mode is
+  Color), Color registers (WRAM bank, lock equal to the mode, no speed switch in the compatibility mode, default on the Dmg model),
+  PPU (LY, dot, mode, mode 3 length, object count, VRAM bank, palette index, line number of the pending line, mode flags equal
+  to the machine's), APU (frame sequencer step, channel counters, frequencies, volumes, envelope timers, length counters
+  against their maximum, wave position and buffer, mixer accumulators and filter within the range the sample rates allow, the
+  sound quirks equal to the machine's, the distance to the bus clock at most 65 536 T-cycles), mapper (the variant and every
+  value derived from the header equal to the machine's, bank registers in range, clock fields in range and the T-cycle
+  remainder below one clock tick), the bus (pause of the speed switch at most 0x8000 M-cycles, the halted flag equal to the CPU
+  mode). A state that passes these checks can describe a game that behaves strangely, but it cannot panic the core or keep a
+  step from ending.
+- The state belongs to the machine's emulation, not to the file: the next time any state struct changes (a field is added,
+  removed, reordered or changes its type, or the meaning of a stored value changes), raise `FORMAT_VERSION` in
+  `state/header.rs` and, if old states must keep loading, add a migration; older versions are reported as
+  `UnsupportedVersion` until then. A new field that must not influence old states is not a reason to skip the bump.
+- A host loads a state into a machine it has built for the same ROM, with its own cartridge RAM buffer. The load replaces
+  the cartridge RAM and the clock with the values of the moment of the save, so a host that keeps battery saves should write
+  them from the loaded machine as usual (the next autosave) and should not add the wall-clock time since the original save to
+  the clock again; if it wants the clock to follow the wall clock, it calls `advance_rtc` once with the time since the state was
+  made.
 
 ### Behaviour on bad input
 
@@ -179,8 +254,9 @@ and does no I/O and reads no clock: every function that needs the time takes it 
 
 - Everything a real Game Boy does lives in `gb-core` and nowhere else. Hosts do presentation, pacing,
   input mapping and storage.
-- `gb-core` depends on no crate of this repository. Its only external dependency is `bitflags`; every
-  further one needs a reason written in the pull request.
+- `gb-core` depends on no crate of this repository. Its only external dependency is `bitflags`; with the
+  `save-state` feature it also builds `serde`, `postcard`, `serde-big-array` and `crc` (the reason is in
+  `vault/Decisions/ADR-0014 Save state format and loading rules.md`); every further one needs a reason written in the pull request.
 - Inside `gb-core`: `cpu` imports nothing but its own `Bus` trait, the snapshot types of the `debug` module and `ModelSpec` (for the boot registers). The peripherals (`cartridge`, `ppu`,
   `apu`, `timer`, `joypad`, `serial`, `dma`) do not import each other; `bus` wires them and carries interrupt
   requests between them. Only `GameBoy` (from `machine`), `Model`, the input type `Buttons`, the cartridge header
@@ -298,13 +374,15 @@ decoded 0xCA wrongly, and `egui_memory_editor` targets an older egui than 0.38, 
   `render_frame` in `gb-host`. The graphics decoding is compared with the pixels of the rendered frame (see above). The window itself has no automated test.
 - `gb-host` and `gb-web` are tested natively with ROMs built in memory; their tests pass the time in as plain
   numbers. The page has no automated tests.
+- Save states are tested through `GameBoy::save_state` and `load_state` (`crates/gb-core/tests/save_state.rs`, only with the `save-state` feature): a machine that continues after a load behaves like the original on real test ROMs, a rejected state leaves the machine unchanged, and damaged or hostile states are rejected or run without a panic.
 - A module gets its tests after it works as a whole.
 
 ## Conventions
 
 - Rust edition 2024. The toolchain and the cross targets are pinned in `rust-toolchain.toml`.
 - CI runs `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, and builds `gb-core` for
-  `thumbv6m-none-eabi`, `thumbv8m.main-none-eabihf` and `wasm32-unknown-unknown`. Those three builds are
+  `thumbv6m-none-eabi`, `thumbv8m.main-none-eabihf` and `wasm32-unknown-unknown`, with no features and with `cgb`
+  and `cgb,save-state`; tests and clippy also run with `save-state` alone. Those builds are
   what keep the core portable. A second job, `web`, builds the WebAssembly package and the page, which includes
   the TypeScript type check, and checks the page's formatting.
 - No comments in code. Register addresses, bit masks and timing constants are named constants; register
