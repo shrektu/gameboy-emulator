@@ -4,10 +4,13 @@ use std::time::Duration;
 
 use gb_core::audio::{AudioSink, NullAudio};
 use gb_core::{Buttons, CartridgeError, CartridgeHeader, GameBoy, Model};
+use gb_host::age::age_text;
 use gb_host::autosave::AutoSave;
+use gb_host::backup::{BackupRule, same_ram};
 use gb_host::clock::{PauseState, restore_rtc};
 use gb_host::frame::RgbaVideoSink;
 use gb_host::save::{decode, encode};
+use gb_host::slot::{self, SlotFile};
 use wasm_bindgen::prelude::*;
 
 use crate::pacing::{MAX_FRAMES_BEHIND, Pacer, ms_to_duration};
@@ -27,6 +30,16 @@ fn unix_to_duration(unix_secs: f64) -> Duration {
 
 fn unix_to_timestamp(unix_secs: f64) -> u64 {
     unix_secs.max(0.0) as u64
+}
+
+#[wasm_bindgen(js_name = slotSavedAt)]
+pub fn slot_saved_at(bytes: &[u8]) -> Option<f64> {
+    slot::saved_at(bytes).map(|saved_at| saved_at as f64)
+}
+
+#[wasm_bindgen(js_name = slotAgeText)]
+pub fn slot_age_text(saved_at: f64, unix_secs: f64) -> String {
+    age_text(unix_to_timestamp(saved_at), unix_to_timestamp(unix_secs))
 }
 
 fn parse_title(rom: &[u8]) -> String {
@@ -119,6 +132,7 @@ pub struct Emulator {
     pacer: Pacer,
     pause: PauseState,
     autosave: Option<AutoSave>,
+    backup_rule: BackupRule,
 }
 
 #[wasm_bindgen]
@@ -171,6 +185,7 @@ impl Emulator {
             pacer: Pacer::new(now, sample_rate),
             pause: PauseState::new(),
             autosave,
+            backup_rule: BackupRule::new(),
         })
     }
 
@@ -212,9 +227,11 @@ impl Emulator {
             return false;
         }
         for _ in 0..frames - 1 {
-            self.gb.skip_frame(&mut self.audio);
+            let cycles = self.gb.skip_frame(&mut self.audio);
+            self.backup_rule.ran(u64::from(cycles));
         }
-        self.video.render_frame(&mut self.gb, &mut self.audio);
+        let cycles = self.video.render_frame(&mut self.gb, &mut self.audio);
+        self.backup_rule.ran(u64::from(cycles));
         true
     }
 
@@ -223,6 +240,7 @@ impl Emulator {
         while self.pacer.wall_clock_due(now) && count < MAX_FRAMES_BEHIND {
             let cycles = self.video.render_frame(&mut self.gb, &mut NullAudio);
             self.pacer.advance_wall_clock(cycles);
+            self.backup_rule.ran(u64::from(cycles));
             count += 1;
         }
         if count == MAX_FRAMES_BEHIND {
@@ -255,10 +273,7 @@ impl Emulator {
     }
 
     fn sync_paused_rtc(&mut self, unix_time: Duration) {
-        if self.pause.is_paused() {
-            self.pause.set_paused(false, unix_time, &mut self.gb);
-            self.pause.set_paused(true, unix_time, &mut self.gb);
-        }
+        self.pause.sync_rtc(unix_time, &mut self.gb);
     }
 
     #[wasm_bindgen(js_name = saveFailed)]
@@ -290,6 +305,62 @@ impl Emulator {
         }
         let now = ms_to_duration(now_ms);
         Some(encode_autosave(autosave, &self.gb, now, unix_secs))
+    }
+
+    #[wasm_bindgen(js_name = saveState)]
+    pub fn save_state(&mut self, unix_secs: f64) -> Result<Vec<u8>, String> {
+        self.sync_paused_rtc(unix_to_duration(unix_secs));
+        slot::capture(&self.gb, unix_to_timestamp(unix_secs)).map_err(|err| err.to_string())
+    }
+
+    #[wasm_bindgen(js_name = batterySnapshot)]
+    pub fn battery_snapshot(&mut self, unix_secs: f64) -> Option<Vec<u8>> {
+        if !self.has_battery() {
+            return None;
+        }
+        self.sync_paused_rtc(unix_to_duration(unix_secs));
+        Some(encode(
+            self.gb.cartridge_ram(),
+            self.gb.rtc(),
+            unix_to_timestamp(unix_secs),
+        ))
+    }
+
+    #[wasm_bindgen(js_name = batteryBackup)]
+    pub fn battery_backup(&mut self, unix_secs: f64) -> Option<Vec<u8>> {
+        if !self.backup_rule.needs_backup(self.gb.cartridge_ram()) {
+            return None;
+        }
+        self.battery_snapshot(unix_secs)
+    }
+
+    #[wasm_bindgen(js_name = matchesBackup)]
+    pub fn matches_backup(&self, saved: &[u8]) -> bool {
+        same_ram(saved, self.gb.cartridge_ram())
+    }
+
+    #[wasm_bindgen(js_name = checkState)]
+    pub fn check_state(&self, bytes: &[u8]) -> Result<(), String> {
+        let file = SlotFile::parse(bytes).map_err(|err| err.to_string())?;
+        slot::check(&self.gb, &file).map_err(|err| err.to_string())
+    }
+
+    #[wasm_bindgen(js_name = loadState)]
+    pub fn load_state(&mut self, bytes: &[u8], now_ms: f64, unix_secs: f64) -> Result<(), String> {
+        let file = SlotFile::parse(bytes).map_err(|err| err.to_string())?;
+        slot::apply(
+            &mut self.gb,
+            &mut self.video,
+            &file,
+            unix_to_timestamp(unix_secs),
+        )
+        .map_err(|err| err.to_string())?;
+        self.backup_rule.loaded(self.gb.cartridge_ram());
+        self.gb.set_buttons(self.buttons);
+        self.audio.samples.clear();
+        self.pause.restart(unix_to_duration(unix_secs));
+        self.pacer.reset_deadline(ms_to_duration(now_ms));
+        Ok(())
     }
 
     #[wasm_bindgen(js_name = exportSave)]
@@ -469,5 +540,54 @@ mod tests {
             + u64::from(rtc.state.days) * 86_400;
         assert_eq!(total_secs, EXPECTED_SECONDS_ADVANCE);
         assert_eq!(rtc.state.latched, [0; RTC_REGISTER_COUNT]);
+    }
+
+    #[test]
+    fn state_slot_round_trip_through_the_exported_api() {
+        let machine = |colorize| {
+            Emulator::new(
+                build_rom(TYPE_MBC3_TIMER_RAM_BATTERY, RAM_SIZE_8K),
+                None,
+                SAMPLE_RATE,
+                0.0,
+                UNIX_START,
+                colorize,
+            )
+            .expect("create mbc3 emulator")
+        };
+        let mut source = machine(false);
+        let state = source.save_state(UNIX_START).expect("save state");
+        assert_eq!(slot_saved_at(&state), Some(UNIX_START));
+
+        let mut target = machine(false);
+        assert!(target.battery_backup(UNIX_START).is_some());
+        target
+            .load_state(&state, 0.0, UNIX_START + UNIX_ADVANCE)
+            .expect("load state");
+        assert!(target.battery_backup(UNIX_START).is_none());
+
+        let exported = target
+            .export_save(UNIX_START + UNIX_ADVANCE)
+            .expect("export save");
+        let rtc = decode(exported, RAM_LEN, true)
+            .expect("decode save")
+            .rtc
+            .expect("rtc present");
+        let total_secs = u64::from(rtc.state.seconds)
+            + u64::from(rtc.state.minutes) * 60
+            + u64::from(rtc.state.hours) * 3600;
+        assert_eq!(total_secs, EXPECTED_SECONDS_ADVANCE);
+
+        let other_mode = machine(true);
+        assert!(other_mode.check_state(&state).is_err());
+        assert!(target.check_state(&state).is_ok());
+        let mut other_mode = other_mode;
+        let refused = other_mode.load_state(&state, 0.0, UNIX_START);
+        assert!(
+            refused
+                .expect_err("other mode")
+                .contains("another console model")
+        );
+        assert!(target.load_state(&[1, 2, 3], 0.0, UNIX_START).is_err());
     }
 }

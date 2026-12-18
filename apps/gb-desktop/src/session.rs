@@ -10,16 +10,21 @@ use eframe::egui;
 use gb_core::audio::{AudioSink, NullAudio};
 use gb_core::{Buttons, GameBoy, RtcState, RunOutcome};
 use gb_host::autosave::AutoSave;
+use gb_host::backup::BackupRule;
 use gb_host::clock::PauseState;
 use gb_host::frame::RgbaVideoSink;
+use gb_host::save::encode;
+use gb_host::slot::Slot;
 use rtrb::Producer;
 
 use crate::audio::AudioFlags;
 use crate::battery;
 use crate::debugger::control::DebugControl;
 use crate::debugger::{DebugCommand, SharedSnapshot};
+use crate::slots::{SharedNotice, SlotFiles};
 
 mod debug;
+mod slots;
 
 const T_CYCLES_PER_FRAME: u64 = 70_224;
 const CPU_CLOCK_HZ: u64 = 4_194_304;
@@ -31,12 +36,15 @@ const MAX_FRAMES_BEHIND: u32 = 4;
 const AUDIO_WAIT_SLEEP: Duration = Duration::from_millis(1);
 const AUDIO_STALL_TIMEOUT: Duration = Duration::from_secs(1);
 const AUDIO_CATCHUP_DIVISOR: usize = 2;
+const AUDIO_FLUSH_TIMEOUT: Duration = Duration::from_millis(250);
 
 pub(crate) type Machine = GameBoy<Vec<u8>, Vec<u8>>;
 
 pub(crate) enum Command {
     SetButtons(Buttons),
     SetPaused(bool),
+    SaveState(Slot),
+    LoadState(Slot),
     Debug(DebugCommand),
     Stop,
 }
@@ -58,6 +66,12 @@ impl BatteryState {
             autosave: AutoSave::new(saved_ram, Duration::ZERO),
             warning,
         }
+    }
+
+    fn write_backup(&self, gb: &Machine) -> std::io::Result<()> {
+        let ram = gb.cartridge_ram();
+        let encoded = encode(ram, gb.rtc(), battery::unix_timestamp_now());
+        battery::rotate_backup(&self.path, &encoded, ram)
     }
 
     fn maybe_save(&mut self, gb: &Machine, origin: Instant) {
@@ -134,6 +148,14 @@ impl AudioState {
         self.flags.set_muted(muted);
     }
 
+    fn drain(&self) {
+        self.flags.set_muted(true);
+        let start = Instant::now();
+        while self.queued_frames() > 0 && start.elapsed() < AUDIO_FLUSH_TIMEOUT {
+            thread::sleep(AUDIO_WAIT_SLEEP);
+        }
+    }
+
     fn capacity(&self) -> usize {
         self.sink.producer.buffer().capacity()
     }
@@ -150,10 +172,16 @@ impl AudioState {
     }
 }
 
+pub(crate) struct SaveFiles {
+    pub(crate) battery: Option<BatteryState>,
+    pub(crate) slots: SlotFiles,
+}
+
 pub(crate) struct UiLink {
     frame: Arc<Mutex<Vec<u8>>>,
     paused_flag: Arc<AtomicBool>,
     debug: SharedSnapshot,
+    notice: SharedNotice,
     ctx: Option<egui::Context>,
 }
 
@@ -162,12 +190,14 @@ impl UiLink {
         frame: Arc<Mutex<Vec<u8>>>,
         paused_flag: Arc<AtomicBool>,
         debug: SharedSnapshot,
+        notice: SharedNotice,
         ctx: Option<egui::Context>,
     ) -> Self {
         Self {
             frame,
             paused_flag,
             debug,
+            notice,
             ctx,
         }
     }
@@ -178,6 +208,9 @@ pub(crate) struct Session {
     rx: Receiver<Command>,
     ui: UiLink,
     battery: Option<BatteryState>,
+    slots: SlotFiles,
+    backup_rule: BackupRule,
+    buttons: Buttons,
     audio: Option<AudioState>,
     pause: PauseState,
     origin: Instant,
@@ -191,7 +224,7 @@ impl Session {
         gb: Machine,
         rx: Receiver<Command>,
         ui: UiLink,
-        battery: Option<BatteryState>,
+        files: SaveFiles,
         audio: Option<AudioState>,
     ) -> Self {
         let origin = Instant::now();
@@ -199,7 +232,10 @@ impl Session {
             gb,
             rx,
             ui,
-            battery,
+            battery: files.battery,
+            slots: files.slots,
+            backup_rule: BackupRule::new(),
+            buttons: Buttons::empty(),
             audio,
             pause: PauseState::new(),
             origin,
@@ -224,6 +260,7 @@ impl Session {
             }
 
             let outcome = self.render_frame();
+            self.backup_rule.ran(u64::from(outcome.cycles));
             self.publish_frame();
             if outcome.stopped {
                 self.set_paused(true);
@@ -293,8 +330,10 @@ impl Session {
 
     fn apply_command(&mut self, cmd: Command) -> ControlFlow<()> {
         match cmd {
-            Command::SetButtons(buttons) => self.gb.set_buttons(buttons),
+            Command::SetButtons(buttons) => self.set_buttons(buttons),
             Command::SetPaused(paused) => self.set_paused(paused),
+            Command::SaveState(slot) => self.save_slot(slot),
+            Command::LoadState(slot) => self.load_slot(slot),
             Command::Debug(command) => self.apply_debug(command),
             Command::Stop => {
                 self.shut_down();
@@ -302,6 +341,11 @@ impl Session {
             }
         }
         ControlFlow::Continue(())
+    }
+
+    fn set_buttons(&mut self, buttons: Buttons) {
+        self.buttons = buttons;
+        self.gb.set_buttons(buttons);
     }
 
     fn set_paused(&mut self, paused: bool) {

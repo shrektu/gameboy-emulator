@@ -2,8 +2,21 @@ import "./style.css";
 
 import { WebAudioOutput } from "./audio.ts";
 import { InputController } from "./input.ts";
-import init, { type Button, Emulator } from "./pkg/gb_web.js";
-import { backupSave, loadSave, storeSave, whenWritesSettled } from "./storage.ts";
+import init, { type Button, Emulator, slotAgeText, slotSavedAt } from "./pkg/gb_web.js";
+import {
+  addBackup,
+  type BackupEntry,
+  backupSave,
+  loadBackups,
+  loadSave,
+  loadSlot,
+  SLOT_NUMBERS,
+  type SlotNumber,
+  storeSave,
+  storeSlot,
+  swapBackup,
+  whenWritesSettled,
+} from "./storage.ts";
 
 const SCREEN_WIDTH = 160;
 const SCREEN_HEIGHT = 144;
@@ -15,6 +28,11 @@ const HIDDEN_SAVE_RETRY_DELAY_MS = 1000;
 const HIDDEN_SAVE_RETRY_ATTEMPTS = 3;
 const COLORIZE_STORAGE_KEY = "colorize-monochrome";
 const COLORIZE_ENABLED = "1";
+const SLOT_AGE_REFRESH_MS = 30_000;
+const SAVE_STATE_CODE = "F2";
+const LOAD_STATE_CODE = "F4";
+const EMPTY_SLOT_TEXT = "empty";
+const BUSY_TEXT = "Busy, try again in a moment.";
 
 const canvas = document.getElementById("screen") as HTMLCanvasElement;
 const ctx2d = canvas.getContext("2d")!;
@@ -26,6 +44,11 @@ const exportBtn = document.getElementById("export-btn") as HTMLButtonElement;
 const importBtn = document.getElementById("import-btn") as HTMLButtonElement;
 const saveInput = document.getElementById("save-input") as HTMLInputElement;
 const colorizeInput = document.getElementById("colorize-input") as HTMLInputElement;
+const stateSaveBtn = document.getElementById("state-save-btn") as HTMLButtonElement;
+const stateLoadBtn = document.getElementById("state-load-btn") as HTMLButtonElement;
+const backupButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".backup-btn"));
+const slotAgeEl = document.getElementById("slot-age") as HTMLSpanElement;
+const slotButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".slot-btn"));
 
 const audio = new WebAudioOutput();
 const input = new InputController();
@@ -35,6 +58,18 @@ interface ImportTarget {
   emu: Emulator;
   rom: Uint8Array;
   hash: string;
+  colorize: boolean;
+}
+
+interface StateTarget {
+  emu: Emulator;
+  hash: string;
+}
+
+interface RomSource {
+  bytes: Uint8Array;
+  hash: string;
+  sampleRate: number;
   colorize: boolean;
 }
 
@@ -54,6 +89,10 @@ let rafId: number | null = null;
 let loadGeneration = 0;
 let sessionBusy = false;
 let saveFailureShown = false;
+let activeSlot: SlotNumber = 1;
+let slotTimes: Array<number | undefined> = SLOT_NUMBERS.map(() => undefined);
+let backups: BackupEntry[] = [];
+let restoreBusy = false;
 let sessionQueue: Promise<void> = Promise.resolve();
 const pendingPersists = new Set<Promise<boolean>>();
 
@@ -130,6 +169,53 @@ function updateControls(hasBattery: boolean): void {
   exportBtn.disabled = !hasBattery;
   importBtn.disabled = !hasBattery;
   pauseBtn.textContent = userPaused ? "Resume" : "Pause";
+}
+
+function slotIndex(slot: SlotNumber): number {
+  return slot - 1;
+}
+
+function slotAge(slot: SlotNumber): string {
+  const savedAt = slotTimes[slotIndex(slot)];
+  return savedAt === undefined ? EMPTY_SLOT_TEXT : slotAgeText(savedAt, unixSecsNow());
+}
+
+function renderSlots(): void {
+  const loaded = emulator !== null;
+  for (const button of slotButtons) {
+    const slot = Number(button.dataset.slot) as SlotNumber;
+    button.disabled = !loaded;
+    button.title = loaded ? slotAge(slot) : "";
+    button.setAttribute("aria-pressed", String(slot === activeSlot));
+  }
+  stateSaveBtn.disabled = !loaded;
+  stateLoadBtn.disabled = !loaded || slotTimes[slotIndex(activeSlot)] === undefined;
+  backupButtons.forEach((button, index) => {
+    const entry = backups[index];
+    button.disabled = !loaded || entry === undefined;
+    const age = entry ? slotAgeText(entry.madeAt, unixSecsNow()) : "none";
+    button.textContent = `Backup ${index + 1}: ${age}`;
+  });
+  slotAgeEl.textContent = loaded ? `Slot ${activeSlot}: ${slotAge(activeSlot)}` : "";
+}
+
+async function refreshSlotState(target: StateTarget): Promise<void> {
+  try {
+    const states = await Promise.all(SLOT_NUMBERS.map((slot) => loadSlot(target.hash, slot)));
+    const stored = await loadBackups(target.hash);
+    if (emulator !== target.emu) {
+      return;
+    }
+    slotTimes = states.map((bytes) => (bytes ? slotSavedAt(bytes) : undefined));
+    backups = stored;
+  } catch {
+    if (emulator !== target.emu) {
+      return;
+    }
+    slotTimes = SLOT_NUMBERS.map(() => undefined);
+    backups = [];
+  }
+  renderSlots();
 }
 
 function persistSaveAsync(emu: Emulator, romHash: string, bytes: Uint8Array): Promise<boolean> {
@@ -308,6 +394,8 @@ function installEmulator(nextEmu: Emulator, statusNote: string): void {
   input.resync();
   setStatus(`${nextEmu.title() || "Loaded"}${statusNote}`);
   releaseControlFocus();
+  renderSlots();
+  void refreshSlotState({ emu: nextEmu, hash: currentRomHash });
 }
 
 function reportLoadFailure(myGen: number, text: string): void {
@@ -318,22 +406,10 @@ function reportLoadFailure(myGen: number, text: string): void {
 
 async function restoreBatteryGame(
   freshEmu: Emulator,
-  romBytes: Uint8Array,
-  sampleRate: number,
+  source: RomSource,
   myGen: number,
-  colorize: boolean,
 ): Promise<LoadedGame | null> {
-  let romHash: string;
-  try {
-    romHash = await sha256Hex(romBytes);
-  } catch (err) {
-    reportLoadFailure(myGen, `Failed to hash ROM: ${String(err)}`);
-    return null;
-  }
-  if (myGen !== loadGeneration) {
-    return null;
-  }
-
+  const romHash = source.hash;
   let existingSave: Uint8Array | undefined;
   try {
     existingSave = await loadSave(romHash);
@@ -349,7 +425,7 @@ async function restoreBatteryGame(
   }
 
   try {
-    const emu = createEmulator(romBytes, existingSave, sampleRate, colorize);
+    const emu = createEmulator(source.bytes, existingSave, source.sampleRate, source.colorize);
     return { emu, romHash, warning: "" };
   } catch (err) {
     try {
@@ -404,9 +480,20 @@ async function loadRomFile(file: File, myGen: number): Promise<void> {
     setStatus(`Failed to load ROM: ${String(err)}`);
     return;
   }
+  let romHash: string;
+  try {
+    romHash = await sha256Hex(romBytes);
+  } catch (err) {
+    setStatus(`Failed to hash ROM: ${String(err)}`);
+    return;
+  }
+  if (myGen !== loadGeneration) {
+    return;
+  }
+  const source: RomSource = { bytes: romBytes, hash: romHash, sampleRate, colorize };
   const game = freshEmu.hasBattery()
-    ? await restoreBatteryGame(freshEmu, romBytes, sampleRate, myGen, colorize)
-    : { emu: freshEmu, romHash: "", warning: "" };
+    ? await restoreBatteryGame(freshEmu, source, myGen)
+    : { emu: freshEmu, romHash, warning: "" };
   if (!game || myGen !== loadGeneration) {
     return;
   }
@@ -415,9 +502,24 @@ async function loadRomFile(file: File, myGen: number): Promise<void> {
   currentRomHash = game.romHash;
   currentColorize = colorize;
   userPaused = false;
+  slotTimes = SLOT_NUMBERS.map(() => undefined);
+  backups = [];
   game.emu.setAudioActive(false);
   updateControls(game.emu.hasBattery());
   installEmulator(game.emu, game.warning);
+}
+
+async function replaceSave(
+  saveBytes: Uint8Array,
+  target: ImportTarget,
+  note: string,
+): Promise<void> {
+  await whenWritesSettled();
+  const sampleRate = await audio.init().catch(() => DEFAULT_SAMPLE_RATE);
+  const nextEmu = createEmulator(target.rom, saveBytes, sampleRate, target.colorize);
+  await storeSave(target.hash, saveBytes);
+  nextEmu.setAudioActive(audio.isRunning());
+  installEmulator(nextEmu, note);
 }
 
 async function importSave(file: File, target: ImportTarget): Promise<void> {
@@ -427,15 +529,142 @@ async function importSave(file: File, target: ImportTarget): Promise<void> {
   }
   try {
     const saveBytes = new Uint8Array(await file.arrayBuffer());
-    await whenWritesSettled();
-    const sampleRate = await audio.init().catch(() => DEFAULT_SAMPLE_RATE);
-    const nextEmu = createEmulator(target.rom, saveBytes, sampleRate, target.colorize);
-    await storeSave(target.hash, saveBytes);
-    nextEmu.setAudioActive(audio.isRunning());
-    installEmulator(nextEmu, " (imported save)");
+    await replaceSave(saveBytes, target, " (imported save)");
   } catch (err) {
     setStatus(`Import failed: ${String(err)}`);
   }
+}
+
+async function keepCurrentSave(target: StateTarget, snapshot: Uint8Array): Promise<void> {
+  const entry: BackupEntry = { madeAt: unixSecsNow(), data: snapshot };
+  await addBackup(target.hash, entry, (newest) => target.emu.matchesBackup(newest));
+  backups = await loadBackups(target.hash);
+}
+
+async function restoreBackup(target: ImportTarget, index: number): Promise<void> {
+  if (emulator !== target.emu) {
+    setStatus("Restore cancelled: another ROM was loaded");
+    return;
+  }
+  try {
+    const chosen = (await loadBackups(target.hash))[index];
+    if (!chosen) {
+      setStatus("There is no backup to restore");
+      return;
+    }
+    if (target.emu.matchesBackup(chosen.data)) {
+      setStatus(`Backup ${index + 1} already is the current save`);
+      return;
+    }
+    await settlePendingPersists();
+    if (!(await flushCurrentSave())) {
+      setStatus("Restore failed: the current battery save could not be written");
+      return;
+    }
+    const snapshot = target.emu.batterySnapshot(unixSecsNow());
+    const sampleRate = await audio.init().catch(() => DEFAULT_SAMPLE_RATE);
+    const nextEmu = createEmulator(target.rom, chosen.data, sampleRate, target.colorize);
+    if (!snapshot || emulator !== target.emu) {
+      setStatus("Restore cancelled: another ROM was loaded");
+      return;
+    }
+    const current: BackupEntry = { madeAt: unixSecsNow(), data: snapshot };
+    backups = await swapBackup(target.hash, {
+      chosen,
+      current,
+      isCurrent: (saved) => target.emu.matchesBackup(saved),
+    });
+    nextEmu.setAudioActive(audio.isRunning());
+    installEmulator(nextEmu, ` (restored backup ${index + 1})`);
+  } catch (err) {
+    setStatus(`Restore failed: ${String(err)}`);
+  }
+}
+
+function currentImportTarget(): ImportTarget | null {
+  if (!emulator || !currentRom || !currentRomHash) {
+    return null;
+  }
+  return {
+    emu: emulator,
+    rom: currentRom,
+    hash: currentRomHash,
+    colorize: currentColorize,
+  };
+}
+
+function currentStateTarget(): StateTarget | null {
+  return emulator && currentRomHash ? { emu: emulator, hash: currentRomHash } : null;
+}
+
+async function saveSlot(): Promise<void> {
+  const target = currentStateTarget();
+  if (!target) {
+    return;
+  }
+  if (sessionBusy) {
+    setStatus(BUSY_TEXT);
+    return;
+  }
+  const slot = activeSlot;
+  try {
+    const bytes = target.emu.saveState(unixSecsNow());
+    await storeSlot(target.hash, slot, bytes);
+    if (emulator === target.emu) {
+      slotTimes[slotIndex(slot)] = slotSavedAt(bytes);
+      renderSlots();
+      setStatus(`Saved state to slot ${slot}`);
+    }
+  } catch (err) {
+    setStatus(`Could not save to slot ${slot}: ${String(err)}`);
+  }
+}
+
+async function applySlot(target: StateTarget, slot: SlotNumber): Promise<void> {
+  try {
+    const bytes = await loadSlot(target.hash, slot);
+    if (!bytes) {
+      setStatus(`Slot ${slot} is empty`);
+      return;
+    }
+    if (emulator !== target.emu) {
+      setStatus("Load cancelled: another ROM was loaded");
+      return;
+    }
+    target.emu.checkState(bytes);
+    await settlePendingPersists();
+    if (!(await flushCurrentSave())) {
+      setStatus(`Could not load slot ${slot}: the battery save could not be written`);
+      return;
+    }
+    const backup = target.emu.batteryBackup(unixSecsNow());
+    if (backup) {
+      await keepCurrentSave(target, backup);
+    }
+    target.emu.loadState(bytes, performance.now(), unixSecsNow());
+    audio.clear();
+    input.resync();
+    imageData.data.set(target.emu.frame());
+    ctx2d.putImageData(imageData, 0, 0);
+    setStatus(`Loaded state from slot ${slot}`);
+  } catch (err) {
+    setStatus(`Could not load slot ${slot}: ${String(err)}`);
+  } finally {
+    renderSlots();
+  }
+}
+
+function loadActiveSlot(): void {
+  const target = currentStateTarget();
+  if (!target) {
+    return;
+  }
+  if (sessionBusy) {
+    setStatus(BUSY_TEXT);
+    return;
+  }
+  const slot = activeSlot;
+  runExclusive(() => applySlot(target, slot));
 }
 
 function handleRomFile(file: File): void {
@@ -466,12 +695,7 @@ importBtn.addEventListener("click", (event) => {
   if (!emulator || !currentRom || !currentRomHash) {
     return;
   }
-  pendingImportTarget = {
-    emu: emulator,
-    rom: currentRom,
-    hash: currentRomHash,
-    colorize: currentColorize,
-  };
+  pendingImportTarget = currentImportTarget();
   saveInput.click();
 });
 
@@ -544,6 +768,60 @@ saveInput.addEventListener("change", () => {
   }
   runExclusive(() => importSave(file, target));
 });
+
+for (const button of slotButtons) {
+  button.addEventListener("click", (event) => {
+    blurOnPointerClick(button, event);
+    activeSlot = Number(button.dataset.slot) as SlotNumber;
+    renderSlots();
+  });
+}
+
+stateSaveBtn.addEventListener("click", (event) => {
+  blurOnPointerClick(stateSaveBtn, event);
+  void saveSlot();
+});
+
+stateLoadBtn.addEventListener("click", (event) => {
+  blurOnPointerClick(stateLoadBtn, event);
+  loadActiveSlot();
+});
+
+backupButtons.forEach((button, index) => {
+  button.addEventListener("click", (event) => {
+    blurOnPointerClick(button, event);
+    const target = currentImportTarget();
+    if (target && !restoreBusy) {
+      restoreBusy = true;
+      runExclusive(async () => {
+        try {
+          await restoreBackup(target, index);
+        } finally {
+          restoreBusy = false;
+        }
+      });
+    }
+  });
+});
+
+const STATE_KEY_ACTIONS: ReadonlyMap<string, () => void> = new Map([
+  [SAVE_STATE_CODE, () => void saveSlot()],
+  [LOAD_STATE_CODE, loadActiveSlot],
+]);
+
+window.addEventListener("keydown", (event) => {
+  const action = STATE_KEY_ACTIONS.get(event.code);
+  const modified = event.ctrlKey || event.altKey || event.metaKey || event.shiftKey;
+  if (!action || modified || !emulator) {
+    return;
+  }
+  event.preventDefault();
+  if (!event.repeat) {
+    action();
+  }
+});
+
+setInterval(renderSlots, SLOT_AGE_REFRESH_MS);
 
 window.addEventListener("pointerdown", resumeAudioOnly);
 window.addEventListener("keydown", resumeAudioOnly);

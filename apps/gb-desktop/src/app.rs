@@ -1,13 +1,18 @@
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions, Vec2};
 use gb_core::video::{SCREEN_HEIGHT, SCREEN_WIDTH};
 
+use gb_host::age::age_text;
 use gb_host::frame::FRAME_BYTE_LEN;
+use gb_host::slot::{SLOT_COUNT, Slot};
 
+use crate::battery::unix_timestamp_now;
 use crate::debugger::{DebugCommand, DebuggerWindow};
 use crate::emulator::EmulatorHandle;
 use crate::input::InputState;
+use crate::slots::Notice;
 
 pub const DEFAULT_SCALE: usize = 4;
 const MIN_SCALE: usize = 1;
@@ -17,7 +22,34 @@ const TEXTURE_NAME: &str = "gb-screen";
 const ROM_FILTER_NAME: &str = "Game Boy ROMs";
 const ROM_EXTENSIONS: &[&str] = &["gb", "gbc"];
 const COLORIZE_LABEL: &str = "Monochrome games in colour";
+const NOTICE_DURATION: Duration = Duration::from_secs(4);
+const SAVE_STATE_KEY: egui::Key = egui::Key::F2;
+const LOAD_STATE_KEY: egui::Key = egui::Key::F4;
+const EMPTY_SLOT_TEXT: &str = "empty";
 const COLORIZE_HOVER: &str = "Applies to the next ROM you open; the running game is not restarted.";
+
+fn pressed_once(input: &egui::InputState, key: egui::Key) -> bool {
+    input.events.iter().any(|event| {
+        matches!(
+            event,
+            egui::Event::Key { key: pressed, pressed: true, repeat: false, modifiers, .. }
+                if *pressed == key && modifiers.is_none()
+        )
+    })
+}
+
+fn draw_notice(ui: &mut egui::Ui, notice: &Notice) {
+    let color = if notice.failed {
+        egui::Color32::RED
+    } else {
+        ui.visuals().text_color()
+    };
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        let text = egui::RichText::new(&notice.text).color(color);
+        ui.add(egui::Label::new(text).truncate())
+            .on_hover_text(&notice.text);
+    });
+}
 
 pub fn window_size(scale: usize) -> Vec2 {
     screen_size(scale) + Vec2::new(0.0, MENU_BAR_HEIGHT)
@@ -28,6 +60,17 @@ fn screen_size(scale: usize) -> Vec2 {
         (SCREEN_WIDTH * scale) as f32,
         (SCREEN_HEIGHT * scale) as f32,
     )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StateAction {
+    Save,
+    Load,
+}
+
+struct ShownNotice {
+    notice: Notice,
+    shown_at: Instant,
 }
 
 pub struct GbApp {
@@ -41,6 +84,9 @@ pub struct GbApp {
     initial_rom: Option<PathBuf>,
     debugger: Option<DebuggerWindow>,
     colorize_monochrome: bool,
+    active_slot: Slot,
+    slot_times: [Option<u64>; SLOT_COUNT],
+    notice: Option<ShownNotice>,
 }
 
 impl GbApp {
@@ -56,6 +102,9 @@ impl GbApp {
             initial_rom,
             debugger: None,
             colorize_monochrome: false,
+            active_slot: Slot::default(),
+            slot_times: [None; SLOT_COUNT],
+            notice: None,
         }
     }
 
@@ -67,6 +116,8 @@ impl GbApp {
                 self.emulator = Some(handle);
                 self.error_message = None;
                 self.input.reset();
+                self.notice = None;
+                self.refresh_slots();
                 if self.debugger.is_some() {
                     self.debugger = Some(DebuggerWindow::new());
                 }
@@ -80,6 +131,89 @@ impl GbApp {
     fn close_rom(&mut self) {
         if let Some(mut emu) = self.emulator.take() {
             self.save_warning = emu.stop();
+        }
+        self.refresh_slots();
+    }
+
+    fn refresh_slots(&mut self) {
+        self.slot_times = self
+            .emulator
+            .as_ref()
+            .map_or([None; SLOT_COUNT], EmulatorHandle::slot_times);
+    }
+
+    fn request_state(&mut self, action: StateAction, slot: Slot) {
+        self.active_slot = slot;
+        let Some(emu) = self.emulator.as_ref() else {
+            return;
+        };
+        match action {
+            StateAction::Save => emu.save_state(slot),
+            StateAction::Load => emu.load_state(slot),
+        }
+    }
+
+    fn handle_state_keys(&mut self, ctx: &egui::Context) {
+        let (save, load) = ctx.input(|input| {
+            (
+                pressed_once(input, SAVE_STATE_KEY),
+                pressed_once(input, LOAD_STATE_KEY),
+            )
+        });
+        if save {
+            self.request_state(StateAction::Save, self.active_slot);
+        }
+        if load {
+            self.request_state(StateAction::Load, self.active_slot);
+        }
+    }
+
+    fn poll_notice(&mut self, ctx: &egui::Context) {
+        let fresh = self.emulator.as_ref().and_then(EmulatorHandle::take_notice);
+        if let Some(notice) = fresh {
+            self.notice = Some(ShownNotice {
+                notice,
+                shown_at: Instant::now(),
+            });
+            self.refresh_slots();
+        }
+        let Some(shown) = self.notice.as_ref() else {
+            return;
+        };
+        match NOTICE_DURATION.checked_sub(shown.shown_at.elapsed()) {
+            Some(left) => ctx.request_repaint_after(left),
+            None => self.notice = None,
+        }
+    }
+
+    fn draw_state_menu(&mut self, ui: &mut egui::Ui, action: StateAction) {
+        let title = match action {
+            StateAction::Save => "Save state",
+            StateAction::Load => "Load state",
+        };
+        let has_rom = self.emulator.is_some();
+        let now = unix_timestamp_now();
+        let mut chosen = None;
+        ui.add_enabled_ui(has_rom, |ui| {
+            ui.menu_button(title, |ui| {
+                for slot in Slot::ALL {
+                    let saved_at = self.slot_times[slot.index()];
+                    let age = saved_at.map_or_else(
+                        || EMPTY_SLOT_TEXT.to_owned(),
+                        |saved_at| age_text(saved_at, now),
+                    );
+                    let label = format!("{}: {age}", slot.number());
+                    let enabled = action == StateAction::Save || saved_at.is_some();
+                    let button = egui::Button::new(label).selected(slot == self.active_slot);
+                    if ui.add_enabled(enabled, button).clicked() {
+                        chosen = Some(slot);
+                        ui.close();
+                    }
+                }
+            });
+        });
+        if let Some(slot) = chosen {
+            self.request_state(action, slot);
         }
     }
 
@@ -174,6 +308,8 @@ impl GbApp {
                         }
                         ui.close();
                     }
+                    self.draw_state_menu(ui, StateAction::Save);
+                    self.draw_state_menu(ui, StateAction::Load);
                     ui.checkbox(&mut self.colorize_monochrome, COLORIZE_LABEL)
                         .on_hover_text(COLORIZE_HOVER);
                 });
@@ -199,6 +335,10 @@ impl GbApp {
                         }
                     }
                 });
+
+                if let Some(shown) = self.notice.as_ref() {
+                    draw_notice(ui, &shown.notice);
+                }
             });
         });
     }
@@ -219,6 +359,8 @@ impl eframe::App for GbApp {
             emu.set_buttons(buttons);
         }
 
+        self.handle_state_keys(&ctx);
+        self.poll_notice(&ctx);
         self.draw_menu_bar(ui);
         if let Some(emu) = self.emulator.as_ref() {
             self.save_warning = emu.save_warning();

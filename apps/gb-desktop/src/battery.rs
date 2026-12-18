@@ -5,10 +5,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gb_core::RtcState;
+use gb_host::backup::{BACKUP_COUNT, same_ram};
 use gb_host::save::{SavedRtc, decode, encode};
 
 const SAVE_EXTENSION: &str = "sav";
 const BACKUP_EXTENSION: &str = "bak";
+const BEFORE_LOAD_EXTENSION: &str = "before-load";
+const INCOMING_SUFFIX: &str = ".new";
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 pub struct LoadedSave {
@@ -38,14 +41,52 @@ pub fn unix_timestamp_now() -> u64 {
 }
 
 pub fn save_path(rom_path: &Path) -> PathBuf {
-    let is_sav = rom_path
+    sibling_path(rom_path, SAVE_EXTENSION)
+}
+
+fn backup_path(save_path: &Path) -> PathBuf {
+    with_suffix(save_path, &format!(".{BACKUP_EXTENSION}"))
+}
+
+pub fn before_load_path(save_path: &Path, rank: usize) -> PathBuf {
+    let base = with_suffix(save_path, &format!(".{BEFORE_LOAD_EXTENSION}"));
+    if rank <= 1 {
+        base
+    } else {
+        with_suffix(&base, &format!(".{rank}"))
+    }
+}
+
+pub fn rotate_backup(save_path: &Path, encoded: &[u8], ram: &[u8]) -> io::Result<()> {
+    let newest = before_load_path(save_path, 1);
+    if fs::read(&newest).is_ok_and(|saved| same_ram(&saved, ram)) {
+        return Ok(());
+    }
+    let incoming = with_suffix(&newest, INCOMING_SUFFIX);
+    let _ = fs::remove_file(&incoming);
+    store(&incoming, encoded)?;
+    let first_free = (1..=BACKUP_COUNT).find(|&rank| !before_load_path(save_path, rank).exists());
+    for rank in (1..first_free.unwrap_or(BACKUP_COUNT)).rev() {
+        match fs::rename(
+            before_load_path(save_path, rank),
+            before_load_path(save_path, rank + 1),
+        ) {
+            Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
+            _ => {}
+        }
+    }
+    fs::rename(&incoming, &newest)
+}
+
+pub fn sibling_path(rom_path: &Path, extension: &str) -> PathBuf {
+    let has_extension = rom_path
         .extension()
         .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case(SAVE_EXTENSION));
-    if is_sav {
-        with_suffix(rom_path, &format!(".{SAVE_EXTENSION}"))
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(extension));
+    if has_extension {
+        with_suffix(rom_path, &format!(".{extension}"))
     } else {
-        rom_path.with_extension(SAVE_EXTENSION)
+        rom_path.with_extension(extension)
     }
 }
 
@@ -66,7 +107,7 @@ fn backup_corrupt_save(path: &Path) -> Option<String> {
         return Some(msg);
     }
 
-    let mut bak_path = with_suffix(path, &format!(".{BACKUP_EXTENSION}"));
+    let mut bak_path = backup_path(path);
     let mut suffix: u32 = 1;
     while bak_path.exists() {
         bak_path = with_suffix(path, &format!(".{BACKUP_EXTENSION}.{suffix}"));
@@ -178,6 +219,30 @@ pub fn store(path: &Path, data: &[u8]) -> io::Result<()> {
 mod tests {
     use super::*;
     use crate::test_support::unique_temp_dir;
+
+    #[test]
+    fn backups_rotate_to_three_newest_first_and_skip_a_repeat() {
+        let dir = unique_temp_dir("battery_rotate");
+        let sav = dir.join("game.sav");
+        let read = |rank| fs::read(before_load_path(&sav, rank)).ok();
+
+        for ram in [[1u8], [2], [3], [3], [4]] {
+            rotate_backup(&sav, &ram, &ram).expect("rotate backup");
+        }
+        assert_eq!(read(1), Some(vec![4]));
+        assert_eq!(read(2), Some(vec![3]));
+        assert_eq!(read(3), Some(vec![2]));
+        assert_eq!(read(4), None);
+
+        fs::remove_file(before_load_path(&sav, 2)).expect("free the second place");
+        rotate_backup(&sav, &[5], &[5]).expect("rotate into a free place");
+        assert_eq!(read(1), Some(vec![5]));
+        assert_eq!(read(2), Some(vec![4]));
+        assert_eq!(read(3), Some(vec![2]));
+        assert!(!with_suffix(&before_load_path(&sav, 1), INCOMING_SUFFIX).exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn store_then_load_roundtrip_and_wrong_size_returns_zeros() {

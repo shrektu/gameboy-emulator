@@ -5,6 +5,7 @@ mod debugger;
 mod emulator;
 mod input;
 mod session;
+mod slots;
 #[cfg(test)]
 mod test_support;
 

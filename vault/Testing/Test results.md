@@ -238,7 +238,7 @@ Monochrome ROMs on `Model::Cgb` (before: full Color mode, after: compatibility m
 
 ## M12 (save states, PR 1 of 3)
 
-On `feature/save-states` (2026-12-18, from master `577abf7`): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo clippy -p gb-core --all-targets -- -D warnings` with no features, `cgb`, `save-state` and `cgb,save-state` are clean; `cargo test --workspace --no-fail-fast` and `cargo test -p gb-core` with the four feature sets pass (`save-state`: 7 save-state tests, `cgb,save-state`: 10; the test file takes about 10 s, the hostile-data test about half of it). `gb-core` builds for `thumbv6m-none-eabi`, `thumbv8m.main-none-eabihf` and `wasm32-unknown-unknown` with no features, `cgb` and `cgb,save-state`.
+On `feature/save-states` (2026-12-18, from master `577abf7`; merged as PR #18, merge `9d043dc`): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo clippy -p gb-core --all-targets -- -D warnings` with no features, `cgb`, `save-state` and `cgb,save-state` are clean; `cargo test --workspace --no-fail-fast` and `cargo test -p gb-core` with the four feature sets pass (`save-state`: 7 save-state tests, `cgb,save-state`: 10; the test file takes about 10 s, the hostile-data test about half of it). `gb-core` builds for `thumbv6m-none-eabi`, `thumbv8m.main-none-eabihf` and `wasm32-unknown-unknown` with no features, `cgb` and `cgb,save-state`.
 
 | Check | Result |
 | --- | --- |
@@ -253,3 +253,14 @@ Fuzz campaigns (outside the repository, on a copy of `gb-core` built with overfl
 - Byte-level mutation (flips, inserts, truncation, resealed): 55 263 cases in 150 s, 23 539 accepted, 0 panics, 0 hangs. This fuzzer cannot reach large varint values and did not find a deliberately removed validator, so it is only a smoke test.
 - Checking the fuzzer: the sweep was run on copies with one validator removed. It reported a panic (add with overflow) for the CGB DMA destination, the PPU line number and the mixer accumulator range, an index out of bounds for the VRAM bank, and a hang for the APU catch-up distance. It did not report the RTC T-cycle remainder (the loop that consumes it runs at most about a thousand times, a cost in time and not a panic; the validator only keeps the state meaningful). A first version of the sweep missed the CGB DMA destination because no seed had a transfer in progress; the seed variants were added after that.
 - Largest re-saved state seen: 83 131 bytes, far below `MAX_STATE_BYTES` (a ROM with 32 KiB cartridge RAM).
+
+## M12 (save state slots, PR 2 of 3)
+
+On `feature/save-state-slots` (2026-12-18, from master `9d043dc`): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo clippy -p gb-core --all-targets -- -D warnings` with no features, `cgb`, `save-state` and `cgb,save-state` are clean; `cargo test --workspace --no-fail-fast` and `cargo test -p gb-core` with the four feature sets pass; `gb-core` builds for the three cross targets with no features, `cgb` and `cgb,save-state`. The web job's commands pass: `pnpm install --frozen-lockfile`, `pnpm build:wasm`, `pnpm build` (type checks and Vite build) and `pnpm format:check`. The desktop slot test passed six runs in a row (it takes about 0.1 s).
+
+| Check | Result |
+| --- | --- |
+| `gb-host` tests | 10 pass (6 new: slot round trip with the clock, damaged and foreign files, backup rule, age text) |
+| `gb-desktop` tests | 17 pass (2 new: the slot test through `EmulatorHandle` and `backups_rotate_to_three_newest_first_and_skip_a_repeat`) |
+| `gb-web` tests | 5 pass (1 new: `state_slot_round_trip_through_the_exported_api`) |
+| Menus, F2 and F4, notice in the menu bar, page controls, audio drain, picture after a load while paused, debugger after a load | not run: no window or browser was opened in this change |

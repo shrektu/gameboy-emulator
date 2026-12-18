@@ -10,7 +10,7 @@ publish.workspace = true
 test-rom = []
 
 [dependencies]
-gb-core = { path = "../gb-core" }
+gb-core = { path = "../gb-core", features = ["save-state"] }
 
 [lints]
 workspace = true

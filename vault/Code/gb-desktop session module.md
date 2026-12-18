@@ -1,11 +1,11 @@
 ---
 tags: [code, gb-desktop, threads]
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # gb-desktop session module
 
-Part of [[Home]]; see [[gb-desktop overview]]. File: `apps/gb-desktop/src/session.rs` (411 lines), and `src/session/debug.rs` (82 lines) for the debugger commands (M9, PR 2 of 3). Added in M9
+Part of [[Home]]; see [[gb-desktop overview]]. File: `apps/gb-desktop/src/session.rs` (456 lines), `src/session/debug.rs` (82 lines) for the debugger commands (M9, PR 2 of 3) and `src/session/slots.rs` (83 lines) for the save state slots (M12, PR 2 of 3). Added in M9
 (PR 1 of 3) when the emulator thread moved out of `emulator.rs` ([[gb-desktop emulator module]]).
 
 ## Responsibility
@@ -18,11 +18,11 @@ when the thread starts.
 ## Types
 
 - `Machine`: alias for `GameBoy<Vec<u8>, Vec<u8>>`.
-- `Command { SetButtons(Buttons), SetPaused(bool), Debug(DebugCommand), Stop }`.
-- `Session`: private fields; built by `Session::new(gb, rx, ui, battery, audio)`, which also creates the `PauseState`,
+- `Command { SetButtons(Buttons), SetPaused(bool), SaveState(Slot), LoadState(Slot), Debug(DebugCommand), Stop }`.
+- `Session`: private fields; built by `Session::new(gb, rx, ui, files, audio)` (`files` is `SaveFiles { battery, slots }`), which also creates the `PauseState`,
   the `RgbaVideoSink`, the time origin and the first deadline.
 - `UiLink`: the frame buffer, the paused flag, the shared `DebugSnapshot` and the optional egui context that the thread
-  shares with the UI. `UiLink::new(frame, paused_flag, debug, ctx)`. `EmulatorHandle::set_paused` stores the requested value in the flag before it sends
+  shares with the UI. `UiLink::new(frame, paused_flag, debug, notice, ctx)`; `notice` is the mailbox for the result of a slot command. `EmulatorHandle::set_paused` stores the requested value in the flag before it sends
   the command, so two quick toggles do not lose one; the thread stores it again when it applies a command.
 - `BatteryState`: `new(path, saved_ram, warning)`, `maybe_save`, `save_if_dirty`, `write_save`; behaviour as in
   [[gb-desktop emulator module]] before M9 and [[gb-desktop battery module]].
@@ -61,6 +61,16 @@ when the thread starts.
   run until the target or a breakpoint pauses again; anything else is a `Step`). `Step`, `StepOver` and `RunFrame` are
   ignored while running. `publish_debug` does nothing when no debugger is attached.
 
+## State slots (M12, PR 2 of 3)
+
+`session/slots.rs` applies `SaveState` and `LoadState` between frames, on the emulator thread; the files are `SlotFiles` ([[gb-desktop slots module]]), the logic is `gb_host::slot` ([[gb-host overview]]). Every command ends in one `Notice` in the mailbox of `UiLink` (success text, or the reason) and a repaint.
+
+- Save: bring the clock up to date if paused (`PauseState::sync_rtc`), `capture`, write `<rom stem>.ssN` with the temporary-file-and-rename code of [[gb-desktop battery module]].
+- Load: read the file (missing is "the slot is empty"), check the magic, `slot::check` (the core validates the state), then `keep_battery_backup`, then `apply`; a refused state never reaches the backup, then `settle_after_load`.
+- `keep_battery_backup`: only for a cartridge whose battery save is usable, and only if `BackupRule::needs_backup`; it brings the clock up to date, flushes the `.sav` (`save_if_dirty`) and writes the RAM and the clock as the newest of three copies `<save path>.before-load`, `.before-load.2`, `.before-load.3` (`BatteryState::write_backup`, `battery::rotate_backup`: the new copy goes to a temporary name, only the copies below the first free place are shifted down, oldest first, a copy identical to the newest is skipped; no step leaves fewer good copies). `run` feeds the cycles of every frame to the rule. A failed backup write refuses the load with the message "the battery save cannot be backed up".
+- `settle_after_load`: records the RAM in the `BackupRule`; re-applies the buttons the window last sent (`Session` keeps them now, because the state holds the buttons of the moment of the save); drains the audio ring (muted, then waits until it is empty, at most 250 ms, and unmutes unless paused); restarts the pause clock (`PauseState::restart`); clears the debugger's goal and resynchronises its CPU snapshot, so breakpoints stay and a step-over in progress is dropped; publishes the frame and the debug snapshot; restarts the pacing deadline. Paused stays paused, and the picture is the one `apply` rendered.
+- The `.sav` is not written by the load: the autosave sees the new RAM and writes it within 2 s, and on pause and exit.
+
 ## Tests
 
-None of its own; the two thread tests in `emulator.rs` and the debugger tests in `debugger/session_tests.rs` run through it ([[Test suites]]).
+The slot flow is tested through `EmulatorHandle` in [[gb-desktop emulator module]]. Otherwise none of its own; the two thread tests in `emulator.rs` and the debugger tests in `debugger/session_tests.rs` run through it ([[Test suites]]).

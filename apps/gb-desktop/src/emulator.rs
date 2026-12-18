@@ -8,11 +8,13 @@ use eframe::egui;
 use gb_core::{Buttons, CartridgeError, CartridgeHeader, GameBoy, Model};
 use gb_host::clock::restore_rtc;
 use gb_host::frame::FRAME_BYTE_LEN;
+use gb_host::slot::{SLOT_COUNT, Slot};
 
 use crate::audio::AudioOutput;
 use crate::battery::{self, LoadedSave};
 use crate::debugger::{DebugCommand, DebugSnapshot, SharedSnapshot};
-use crate::session::{AudioState, BatteryState, Command, Session, UiLink, lock};
+use crate::session::{AudioState, BatteryState, Command, SaveFiles, Session, UiLink, lock};
+use crate::slots::{Notice, SharedNotice, SlotFiles};
 
 const DEFAULT_SAMPLE_RATE: u32 = 48_000;
 
@@ -48,6 +50,8 @@ pub struct EmulatorHandle {
     tx: Sender<Command>,
     frame: Arc<Mutex<Vec<u8>>>,
     save_warning: Arc<Mutex<Option<String>>>,
+    notice: SharedNotice,
+    slots: SlotFiles,
     paused: Arc<AtomicBool>,
     debug: SharedSnapshot,
     _audio: Option<AudioOutput>,
@@ -107,18 +111,27 @@ impl EmulatorHandle {
 
         let paused = Arc::new(AtomicBool::new(false));
         let debug = SharedSnapshot::default();
+        let notice = SharedNotice::default();
+        let slots = SlotFiles::new(rom_path);
         let ui = UiLink::new(
             Arc::clone(&frame),
             Arc::clone(&paused),
             Arc::clone(&debug),
+            Arc::clone(&notice),
             ctx,
         );
-        let join = thread::spawn(move || Session::new(gb, rx, ui, battery, audio_state).run());
+        let files = SaveFiles {
+            battery,
+            slots: slots.clone(),
+        };
+        let join = thread::spawn(move || Session::new(gb, rx, ui, files, audio_state).run());
 
         Ok(Self {
             tx,
             frame,
             save_warning,
+            notice,
+            slots,
             paused,
             debug,
             _audio: audio_output,
@@ -128,6 +141,22 @@ impl EmulatorHandle {
 
     pub fn save_warning(&self) -> Option<String> {
         lock(&self.save_warning).clone()
+    }
+
+    pub(crate) fn take_notice(&self) -> Option<Notice> {
+        lock(&self.notice).take()
+    }
+
+    pub(crate) fn slot_times(&self) -> [Option<u64>; SLOT_COUNT] {
+        self.slots.saved_times()
+    }
+
+    pub(crate) fn save_state(&self, slot: Slot) {
+        let _ = self.tx.send(Command::SaveState(slot));
+    }
+
+    pub(crate) fn load_state(&self, slot: Slot) {
+        let _ = self.tx.send(Command::LoadState(slot));
     }
 
     pub fn set_buttons(&self, buttons: Buttons) {
@@ -204,6 +233,29 @@ mod tests {
     const SECONDS_PER_MINUTE: u64 = 60;
     const SECONDS_PER_HOUR: u64 = 3_600;
     const SECONDS_PER_DAY: u64 = 86_400;
+    const BUTTON_POLL: [u8; 10] = [
+        LD_A_IMM,
+        SELECT_BUTTONS,
+        LDH_ADDR_A,
+        P1_ADDR,
+        LDH_A_ADDR,
+        P1_ADDR,
+        BIT_0_A_PREFIX,
+        BIT_0_A,
+        JR_NZ,
+        JR_NZ_BACK_TO_POLL,
+    ];
+    const SELECT_BUTTONS: u8 = 0x10;
+    const P1_ADDR: u8 = 0x00;
+    const LDH_ADDR_A: u8 = 0xE0;
+    const LDH_A_ADDR: u8 = 0xF0;
+    const BIT_0_A_PREFIX: u8 = 0xCB;
+    const BIT_0_A: u8 = 0x47;
+    const JR_NZ: u8 = 0x20;
+    const JR_NZ_BACK_TO_POLL: u8 = 0xF6;
+    const SYNC_SLOT: Slot = Slot::ALL[3];
+    const DAMAGED_STATE_SLOT_FILE: &[u8] = b"GBSL\0\0\0\0\0\0\0\0GBST not really a state";
+    const GARBAGE_SLOT_FILE: &[u8] = b"this is not a save state";
     const POLL_INTERVAL: Duration = Duration::from_millis(5);
     const WAIT_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -213,15 +265,30 @@ mod tests {
     }
 
     fn build_battery_rom(cartridge_type: u8) -> Vec<u8> {
-        let mut rom = vec![0; ROM_LEN];
-        let mut code = [
+        let code = [
             store_byte(RAM_ENABLE_VALUE, RAM_ENABLE_ADDR),
             store_byte(FIRST_RAM_BYTE, EXTERNAL_RAM_START),
             store_byte(SECOND_RAM_BYTE, EXTERNAL_RAM_START + 1),
         ]
         .concat();
-        code.extend([JR, JR_SELF_OFFSET]);
-        rom[ENTRY_POINT..ENTRY_POINT + code.len()].copy_from_slice(&code);
+        finish_rom(&[code, vec![JR, JR_SELF_OFFSET]].concat(), cartridge_type)
+    }
+
+    fn build_button_rom(cartridge_type: u8) -> Vec<u8> {
+        let code = [
+            store_byte(RAM_ENABLE_VALUE, RAM_ENABLE_ADDR).to_vec(),
+            store_byte(FIRST_RAM_BYTE, EXTERNAL_RAM_START).to_vec(),
+            BUTTON_POLL.to_vec(),
+            store_byte(SECOND_RAM_BYTE, EXTERNAL_RAM_START).to_vec(),
+            vec![JR, JR_SELF_OFFSET],
+        ]
+        .concat();
+        finish_rom(&code, cartridge_type)
+    }
+
+    fn finish_rom(code: &[u8], cartridge_type: u8) -> Vec<u8> {
+        let mut rom = vec![0; ROM_LEN];
+        rom[ENTRY_POINT..ENTRY_POINT + code.len()].copy_from_slice(code);
         rom[CARTRIDGE_TYPE_ADDR] = cartridge_type;
         rom[ROM_SIZE_ADDR] = ROM_SIZE_32_KIB;
         rom[RAM_SIZE_ADDR] = RAM_SIZE_8_KIB;
@@ -263,6 +330,91 @@ mod tests {
         assert_eq!(sav.len(), RAM_LEN);
         assert_eq!(sav[0], FIRST_RAM_BYTE);
         assert_eq!(sav[1], SECOND_RAM_BYTE);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn expect_notice(handle: &EmulatorHandle) -> Notice {
+        let start = Instant::now();
+        loop {
+            if let Some(notice) = handle.take_notice() {
+                return notice;
+            }
+            assert!(
+                start.elapsed() < WAIT_TIMEOUT,
+                "timed out waiting for a notice"
+            );
+            thread::sleep(POLL_INTERVAL);
+        }
+    }
+
+    fn battery_byte(path: &Path) -> Option<u8> {
+        std::fs::read(path)
+            .ok()
+            .and_then(|bytes| bytes.first().copied())
+    }
+
+    fn wait_until_battery_byte(handle: &EmulatorHandle, path: &Path, expected: u8) {
+        let start = Instant::now();
+        loop {
+            handle.set_paused(true);
+            handle.save_state(SYNC_SLOT);
+            assert!(!expect_notice(handle).failed);
+            if battery_byte(path) == Some(expected) {
+                return;
+            }
+            assert!(
+                start.elapsed() < WAIT_TIMEOUT,
+                "timed out waiting for the battery save"
+            );
+            handle.set_paused(false);
+            thread::sleep(POLL_INTERVAL);
+        }
+    }
+
+    #[test]
+    fn state_slots_restore_the_machine_and_keep_the_battery_backup() {
+        let dir = unique_temp_dir("emu_slot_test");
+        let rom_path = dir.join("slots.gb");
+        std::fs::write(&rom_path, build_button_rom(TYPE_MBC1_RAM_BATTERY)).expect("write rom");
+        let sav_path = battery::save_path(&rom_path);
+        let backup_path = battery::before_load_path(&sav_path, 1);
+        let slots = SlotFiles::new(&rom_path);
+        let saved_slot = Slot::new(1).expect("slot 1");
+        let broken_slot = Slot::new(3).expect("slot 3");
+        let damaged_slot = Slot::new(2).expect("slot 2");
+
+        let mut handle = EmulatorHandle::start(&rom_path, None, false).expect("start emulator");
+        wait_for_first_frame(&handle);
+        handle.set_paused(true);
+        handle.save_state(saved_slot);
+        assert!(!expect_notice(&handle).failed);
+        assert!(slots.saved_times()[saved_slot.index()].is_some());
+
+        handle.set_buttons(Buttons::A);
+        handle.set_paused(false);
+        wait_until_battery_byte(&handle, &sav_path, SECOND_RAM_BYTE);
+
+        std::fs::write(slots.path(broken_slot), GARBAGE_SLOT_FILE).expect("write broken slot");
+        handle.load_state(broken_slot);
+        assert!(expect_notice(&handle).failed);
+        assert!(!backup_path.exists());
+
+        std::fs::write(slots.path(damaged_slot), DAMAGED_STATE_SLOT_FILE).expect("write damaged");
+        handle.load_state(damaged_slot);
+        assert!(expect_notice(&handle).failed);
+        assert!(!backup_path.exists());
+
+        handle.load_state(saved_slot);
+        assert!(!expect_notice(&handle).failed);
+        assert_eq!(battery_byte(&backup_path), Some(SECOND_RAM_BYTE));
+        handle.load_state(saved_slot);
+        assert!(!expect_notice(&handle).failed);
+        handle.stop();
+
+        assert_eq!(battery_byte(&backup_path), Some(SECOND_RAM_BYTE));
+        assert!(!battery::before_load_path(&sav_path, 2).exists());
+        assert_eq!(battery_byte(&sav_path), Some(FIRST_RAM_BYTE));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

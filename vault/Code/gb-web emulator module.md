@@ -1,6 +1,6 @@
 ---
 tags: [code, gb-web, wasm, pacing]
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # gb-web emulator module
@@ -30,7 +30,13 @@ Times ending in `now_ms` are `performance.now()` values; `unix_secs` is `Date.no
 | `pollSave(nowMs, unixSecs)` | save bytes when an autosave is due, otherwise nothing; nothing while paused |
 | `flushSave(nowMs, unixSecs)` | save bytes when there is anything unsaved; always for a cartridge with a clock |
 | `exportSave(unixSecs)` | the current save bytes, without marking them as saved |
+| `saveState(unixSecs)` | the slot file ([[gb-host overview]]) of the running machine; a paused game's clock is brought up to date first; throws the core's text on failure |
+| `batteryBackup(unixSecs)` | the battery save bytes to keep before a load, or nothing by the `BackupRule` of [[gb-host overview]] (the emulator feeds it the cycles it runs); `batterySnapshot(unixSecs)` is the same without the rule (before a restore) and `matchesBackup(bytes)` says whether a stored copy holds the current RAM |
+| `checkState(bytes)` | the core's validation of a slot file without changing the machine; the page calls it before it writes a backup |
+| `loadState(bytes, nowMs, unixSecs)` | `slot::apply`, then records the RAM for the backup rule, re-sends the held buttons, drops queued audio, restarts the pause clock at `unixSecs` and the pacing deadline; throws the core's text (another game, another colour mode, damaged) and leaves the machine unchanged; `frame()` then returns the loaded picture |
 | `saveFailed()` | the page could not store the last save; the next check returns it again |
+
+Two free functions serve the page: `slotSavedAt(bytes)` (the saving time of a slot file, or nothing for a file that is not one) and `slotAgeText(savedAt, unixSecs)` (`age_text`).
 
 Save bytes, autosave timing and the pause clock come from [[gb-host overview]]. `pollSave` and `flushSave` mark the data
 as saved before the page has written it, which is why `saveFailed` exists.
@@ -71,6 +77,8 @@ Native tests in `lib.rs`, run by `cargo test --workspace` ([[Test suites]]):
 - `audio_governor_skips_when_full_and_refills_when_empty`: a full queue runs nothing, an empty one gets about 3 frames
   of samples, and calls every 66 ms still give about 60 frames per second.
 - `mbc3_flush_save_roundtrip_advances_rtc`: a save opened 3,605 s later has a clock advanced by 3,605 s.
+
+`state_slot_round_trip_through_the_exported_api` (M12, PR 2 of 3): a state saved at one time loads into a second machine an hour later and its exported save shows the clock 3605 s on; the first `batteryBackup` is a backup and the one after the load is not; a state of a machine in the compatibility mode is refused with the core's text ("another console model"); a three-byte file is refused.
 
 ## Known gaps
 

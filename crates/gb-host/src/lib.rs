@@ -1,7 +1,10 @@
+pub mod age;
 pub mod autosave;
+pub mod backup;
 pub mod clock;
 pub mod frame;
 pub mod save;
+pub mod slot;
 #[cfg(any(test, feature = "test-rom"))]
 pub mod test_rom;
 

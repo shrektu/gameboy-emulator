@@ -10,7 +10,7 @@ made, what the tests say, and what is still missing. Every commit updates the [[
 touches (see [[Development]]). Code carries no comments, so the explanations live here and in `docs/`.
 
 Current state (2026-12-18): M0 to M3 and M5 to M7 are merged (PR #1 to #3 and #5 to #7); M4 (speed measurement) is
-deferred until dev boards exist; M8 (browser build) and M9 (debugger, PR #9 to PR #11) are merged; M11 (Game Boy Color) is complete in four pull requests: PR 1 of 4, the machine base behind the `cgb` cargo feature, is merged (PR #12, merge `4faa526`); PR 2 (colour picture, CGB DMA, hosts with the feature) is merged (PR #13, merge `5c33499`); PR 3 (CGB sound differences, PCM12 and PCM34) is merged (PR #14, merge `152a05f`); PR 4 (the Color in the debugger's Graphics tab) is merged (PR #15, merge `fd7065a`); a follow-up fix of the known gaps (speed-switch pause, Color power-up state, a flaky debugger test) is merged (PR #16, merge `aa97056`); the DMG compatibility mode (a monochrome game on the Color model, switched on by an option of both hosts) is merged (PR #17, merge `577abf7`); M12 (save states and link cable) is in progress: PR 1 of 3, the save-state core of `gb-core` behind the `save-state` feature, is on `feature/save-states` ([[state module]]). See
+deferred until dev boards exist; M8 (browser build) and M9 (debugger, PR #9 to PR #11) are merged; M11 (Game Boy Color) is complete in four pull requests: PR 1 of 4, the machine base behind the `cgb` cargo feature, is merged (PR #12, merge `4faa526`); PR 2 (colour picture, CGB DMA, hosts with the feature) is merged (PR #13, merge `5c33499`); PR 3 (CGB sound differences, PCM12 and PCM34) is merged (PR #14, merge `152a05f`); PR 4 (the Color in the debugger's Graphics tab) is merged (PR #15, merge `fd7065a`); a follow-up fix of the known gaps (speed-switch pause, Color power-up state, a flaky debugger test) is merged (PR #16, merge `aa97056`); the DMG compatibility mode (a monochrome game on the Color model, switched on by an option of both hosts) is merged (PR #17, merge `577abf7`); M12 (save states and link cable) is in progress: PR 1 of 3, the save-state core of `gb-core` behind the `save-state` feature, is merged (PR #18, merge `9d043dc`; [[state module]]); PR 2 of 3, four save state slots per game in both apps ([[gb-host overview]], [[gb-desktop slots module]], [[gb-web main module]]), is on `feature/save-state-slots`. See
 [[Roadmap]].
 
 ## Project
@@ -98,6 +98,7 @@ deferred until dev boards exist; M8 (browser build) and M9 (debugger, PR #9 to P
 - [[gb-desktop debugger graphics module]] - the Graphics tab: decoding the snapshot into tiles, maps and sprites.
 - [[gb-desktop input module]] - keyboard and gamepad bindings.
 - [[gb-desktop battery module]] - `.sav` load and store.
+- [[gb-desktop slots module]] - the four save state files and the notice mailbox.
 - [[gb-desktop audio module]] - cpal output, ring buffer, audio-queue pacing.
 
 ## Code (apps/gb-web)

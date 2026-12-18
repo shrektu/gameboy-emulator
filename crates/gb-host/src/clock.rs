@@ -34,6 +34,24 @@ impl PauseState {
         }
     }
 
+    pub fn sync_rtc<R, S>(&mut self, now: Duration, gb: &mut GameBoy<R, S>)
+    where
+        R: Deref<Target = [u8]>,
+        S: DerefMut<Target = [u8]>,
+    {
+        if self.is_paused() {
+            self.advance_rtc(now, gb);
+            self.paused_at = Some(now);
+        }
+    }
+
+    pub fn restart(&mut self, now: Duration) {
+        if self.is_paused() {
+            self.paused_at = Some(now);
+        }
+        self.rtc_remainder = Duration::ZERO;
+    }
+
     pub fn advance_rtc<R, S>(&mut self, now: Duration, gb: &mut GameBoy<R, S>)
     where
         R: Deref<Target = [u8]>,

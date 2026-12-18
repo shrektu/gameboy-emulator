@@ -1,11 +1,11 @@
 ---
 tags: [code, gb-desktop, battery, saves]
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # gb-desktop battery module
 
-Part of [[Home]]; see [[gb-desktop overview]]. File: `apps/gb-desktop/src/battery.rs` (211 lines with tests). The core only
+Part of [[Home]]; see [[gb-desktop overview]]. File: `apps/gb-desktop/src/battery.rs` (219 lines with tests). The core only
 exposes `GameBoy::cartridge_ram()` and the header's `has_battery()`; the host decides where saves live.
 
 ## Responsibility
@@ -54,6 +54,10 @@ closed ([[gb-desktop app module]]).
   round trip, and a load with the wrong expected size returning zeros while the old file lands in `game.sav.bak`.
 - The footer test `parse_44_byte_rtc_footer` moved to `gb-host` with the code.
 - The emulator-level round trip test is in [[gb-desktop emulator module]] ([[Test suites]]).
+
+## Paths for the state slots (M12, PR 2 of 3)
+
+`sibling_path(rom, extension)` is the old `save_path` logic for any extension (a ROM that already has the extension gets it appended); `save_path` calls it with `sav`, and [[gb-desktop slots module]] with `ss1` to `ss4`. `before_load_path(save_path, rank)` is the `.before-load` (rank 1), `.before-load.2` and `.before-load.3` names; `rotate_backup(save_path, encoded, ram)` adds a copy (see [[gb-desktop session module]]). They are the names of the backup a state load makes; it is separate from the `.bak` names the battery code gives an unreadable save, so neither can overwrite the other. To use it, rename it to `.sav` while the app is closed.
 
 ## Known gaps
 

@@ -1,11 +1,11 @@
 ---
 tags: [code, gb-desktop, ui]
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # gb-desktop app module
 
-Part of [[Home]]; see [[gb-desktop overview]]. File: `apps/gb-desktop/src/app.rs` (255 lines).
+Part of [[Home]]; see [[gb-desktop overview]]. File: `apps/gb-desktop/src/app.rs` (380 lines).
 
 ## Responsibility
 
@@ -29,7 +29,7 @@ the `EmulatorHandle` ([[gb-desktop emulator module]]). The frame size `FRAME_BYT
 1. Opens the initial ROM from the command line once.
 2. Handles dropped files, then polls the input and sends the buttons when they changed.
 3. Draws the menu bar (`egui::Panel::top`, `egui::MenuBar`), refreshes the save warning from the handle and
-   shows it in an orange bottom panel when present.
+   shows it in an orange bottom panel when present (the state notice is not there: it sits at the right end of the menu bar).
 4. Copies the latest frame into the texture (`TextureOptions::NEAREST`, created on first use).
 5. Central panel without inner margin: a red error text if there is one, the image at the current scale when a
    ROM runs, otherwise the hint "Drop a .gb or .gbc ROM here, or use File -> Open ROM...".
@@ -54,8 +54,13 @@ one-argument `on_exit`, `DroppedFile::path()` ([[Development]]).
 
 None (the window is not tested automatically).
 
+## State slots (M12, PR 2 of 3)
+
+`GbApp` has `active_slot` (default 1), `slot_times` (the saving time of each slot, read from the first 12 bytes of the files when a ROM opens or closes and after every notice) and the shown `Notice`. The Emulation menu has **Save state** and **Load state** submenus (disabled without a ROM), each with four entries "N: 3 min ago" or "N: empty"; the active slot is drawn selected, an empty slot cannot be loaded, and choosing an entry makes it the active slot and sends the command. **F2** saves to and **F4** loads from the active slot (`consume_key` without modifiers, in `handle_state_keys`); both keys were free (the debugger window uses F5, F10 and F11 and is a separate viewport, so it does not see F2 and F4). The result is shown for four seconds at the right end of the menu bar (`draw_notice`: right to left, one line, truncated with the full text on hover, red for a failure), taken from the mailbox once per frame; it covers nothing of the picture and the menus keep their room. F2 and F4 use `pressed_once`: a key press event that is not a repeat and has no modifier. The ages use `age_text` of [[gb-host overview]] and `unix_timestamp_now` of [[gb-desktop battery module]]. Flow: [[gb-desktop session module]].
+
 ## Known gaps
 
+- F2 and F4 work only while the main window has focus.
 - The rfd dialog blocks the UI thread while open (emulation continues on its own thread).
 - Open question: whether the picture should keep its aspect ratio when the user resizes the window by hand; it is
   drawn at the integer scale chosen in the View menu.

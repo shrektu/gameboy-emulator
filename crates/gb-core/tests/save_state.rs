@@ -263,6 +263,7 @@ fn speed_switch_hdma_sound_and_clock_continue_after_a_load() {
 fn assert_rejected_and_unchanged(target: &mut Machine, cases: Vec<(Vec<u8>, StateError)>) {
     let before = save(target);
     for (data, expected) in cases {
+        assert_eq!(target.check_state(&data), Err(expected));
         assert_eq!(target.load_state(&data), Err(expected));
         assert_eq!(save(target), before, "machine changed by {expected}");
     }
@@ -327,6 +328,7 @@ fn a_buffer_that_is_too_small_is_reported_and_left_alone() {
     );
     assert!(small.iter().all(|&byte| byte == 0xAA));
     assert_eq!(origin.save_state(&mut exact), Ok(state.len()));
+    assert_eq!(origin.check_state(&exact), Ok(()));
     assert_eq!(exact, state);
     assert!(state.len() <= MAX_STATE_BYTES);
 }

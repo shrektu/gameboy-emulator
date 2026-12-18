@@ -1,12 +1,12 @@
 ---
 tags: [code, gb-host, host, saves]
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # gb-host overview
 
 Part of [[Home]]. Crate: `crates/gb-host` (package `gb-host`, new in M8). It holds what the desktop and the browser
-host would otherwise both implement: the save format, the autosave timing, the pause clock and the RGBA frame sink.
+host would otherwise both implement: the save format, the autosave timing, the pause clock, the RGBA frame sink and the save state slots (M12, PR 2 of 3).
 Used by [[gb-desktop overview]] and [[gb-web overview]].
 
 ## Rules
@@ -23,10 +23,13 @@ Used by [[gb-desktop overview]] and [[gb-web overview]].
 | --- | --- | --- |
 | `src/save.rs` | 173 | `.sav` encoding and decoding |
 | `src/autosave.rs` | 57 | `AutoSave` |
-| `src/clock.rs` | 72 | `PauseState`, `restore_rtc` |
+| `src/clock.rs` | 90 | `PauseState`, `restore_rtc` |
+| `src/slot.rs` | 219 | `Slot`, the slot file, `capture`, `apply` |
+| `src/backup.rs` | 42 | `BackupRule` |
+| `src/age.rs` | 39 | `age_text` |
 | `src/frame.rs` | 180 | `RgbaVideoSink`, `FRAME_BYTE_LEN` |
 | `src/test_rom.rs` | 27 | `build_rom(cart_type, ram_size)`, a small ROM for tests; compiled only for this crate's tests or with the feature `test-rom`, which `gb-web` enables in its dev-dependencies |
-| `src/lib.rs` | 74 | module list and the module test |
+| `src/lib.rs` | 77 | module list and the module test |
 
 ## save: the save format
 
@@ -66,6 +69,8 @@ restarts at 0 ([[RTC]]).
   the cartridge clock in whole seconds. The remainder below one second is kept for the next pause. Without a clock,
   or with a halted one, nothing is added and the remainder is dropped. A second pause request does not move the start.
 - `PauseState::advance_rtc(now, gb)` does the same when the host closes a game during a pause.
+- `PauseState::sync_rtc(now, gb)`: while paused, adds the time so far and restarts the pause at `now`; hosts call it before they save a state or an export, so the clock in the file is current.
+- `PauseState::restart(now)`: after a state load, the pause (if any) starts again at `now` and the sub-second remainder is dropped, so the time before the load is not added a second time on resume.
 - `restore_rtc(gb, saved, now_unix)`: restores the stored clock and adds the time since its timestamp. A timestamp in
   the future adds nothing.
 
@@ -80,9 +85,20 @@ and returns the T-cycles. The question "was any line delivered" survives a stop 
 white only when it finishes with no line delivered (the LCD is off), and the flag is reset only then. `pixels()` gives the
 bytes, also for a partly drawn frame ([[video module]]). The desktop debugger uses `render_until` ([[gb-desktop debugger overview]]).
 
+## slot, backup, age: save state slots (M12, PR 2 of 3)
+
+Decision and format of the core state: [[ADR-0014 Save state format and loading rules]], [[state module]]. The crate enables the `save-state` feature of `gb-core`.
+
+- `Slot`: the numbers 1 to 4 as a type (`Slot::ALL`, `Slot::new(n) -> Option<Slot>`, `number()`, `index()`, default slot 1); `SLOT_COUNT` is 4.
+- Slot file: the magic `GBSL`, the Unix time of saving as u64 little endian, then the core state (which has its own header and CRC). `capture(gb, now_unix) -> Result<Vec<u8>, SlotError>`, `SlotFile::parse(bytes)` (magic and length only), `saved_at(bytes)` (the first 12 bytes are enough). `SlotError` is `NotASlotFile` or the core's `StateError`, and its text is the core's text.
+- `check(gb, file)`: `GameBoy::check_state` on the slot's state; both hosts call it before they write a battery backup (check, backup, apply), so a refused load changes no backup.
+- `apply(gb, sink, file, now_unix)`: `load_state`, two frames with no audio (the first finishes a frame that was saved midway, the second draws a complete picture, also with the LCD off) through the host's `RgbaVideoSink` (so the picture belongs to the loaded machine), `load_state` again (the frame must not advance the game), then `restore_rtc` with the saved time: the clock moves on by the time that has passed; a clock that went backwards adds nothing. The first `load_state` is all or nothing, so a damaged or foreign file leaves the machine as it was.
+- `BackupRule`: the first load after a ROM is opened always backs up; a later load backs up only when the RAM differs from the last loaded one and the game has run at least a minute (emulated time, reported by the host with `ran`) since that load, so a game that touches its RAM all the time cannot push out the good copy by loading twice. `needs_backup(ram)`, `loaded(ram)` (records the RAM, restarts the play counter), `ran(t_cycles)`. `same_ram(saved, ram)` tells whether a stored copy (with or without the clock footer) already holds this RAM, so an identical copy is not added; `BACKUP_COUNT` is 3, the number of copies a host keeps. No file access. The memory lives as long as the host session, not on disk.
+- `age_text(saved_at, now)`: "just now" below a minute and for a clock that went backwards, then "N min ago", "N h ago", "1 day ago", "N days ago".
+
 ## Tests
 
-Four unit tests, native, no test ROM files ([[Test suites]]):
+Ten unit tests: the four below, `preview_is_a_complete_picture_also_for_a_state_saved_mid_frame`, `a_save_with_a_clock_footer_still_matches_its_ram`, `slot_file_round_trip_advances_the_clock_by_the_elapsed_time` and `damaged_and_foreign_files_are_refused_with_a_reason` (`slot.rs`), `backup_follows_the_first_load_then_waits_for_a_minute_of_play` (`backup.rs`) and `age_is_shown_in_the_largest_whole_unit` (`age.rs`). Earlier: four unit tests, native, no test ROM files ([[Test suites]]):
 
 - `autosave_and_pause_clock_behaviour` (the module test): changed RAM is due at 2 s but not at 1 s; the clock is due
   60 s after a save; a 5 s pause adds 5 s; a pause with a halted clock adds nothing.
