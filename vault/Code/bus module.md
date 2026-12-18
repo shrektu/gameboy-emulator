@@ -5,7 +5,7 @@ updated: 2026-12-18
 
 # bus module
 
-Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/bus.rs` (435 lines). Hardware:
+Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/bus.rs` (472 lines). Hardware:
 [[Memory map]].
 
 ## Responsibility
@@ -98,3 +98,8 @@ No unit tests of its own; exercised through the blargg, mooneye and joypad tests
 - `step_ppu` forwards the PPU's new `hblank` event to `Hdma::hblank_started` unless the CPU is halted: the CPU tells the bus through `Bus::set_halted` when HALT is entered and left, so the flag is the CPU state at the M-cycle of the HBlank. `begin_step`, called by `GameBoy::step`, starts a pending HBlank block, and a pending block counts as stalled (`Hdma::is_busy`), so `run_until` calls `stop` once, after the copy. A write to FF55 passes `Ppu::is_hblank()` so a transfer started in HBlank or with the LCD off copies one block at once.
 - `switch_speed()` (the `cpu::Bus` method used by STOP) returns false unless the model is Cgb, no selected button is held ([[joypad module]]) and KEY1 is armed. Otherwise `perform_speed_switch` clears the upper counter bits (`Timer::clear_high_counter_bits`), runs one M-cycle, toggles the speed and clears the arm bit, flips the APU's `frame_sequencer_lag` when the new speed is double, clears the lower counter bits (`Timer::clear_low_counter_bits`), switches the timer's frame-sequencer bit and sets `stall_m_cycles` to `SPEED_SWITCH_PAUSE_M_CYCLES` (0x8000 M-cycles of the new speed, both directions; [[CGB speed switch]]). A falling edge of the frame sequencer bit found by the upper clear steps the sequencer at once; the lower clear never touches that bit.
 - `is_stalled()` and `step_stall()`: `GameBoy::step` calls `step_stall` instead of a CPU step while `is_stalled()` ([[machine module]]). There are two kinds. The speed switch stall (the `else` branch of `step_stall`) runs a normal `tick_m_cycle`, and every stalled M-cycle then decrements the counter (`step_ppu` queues no HDMA block while the counter is above 0, like while halted; `begin_step` starts a block queued before the pause and `step_stall` runs the DMA stall while the HDMA is busy, and every stalled M-cycle, copying or not, decrements the pause counter, so the block is copied in parallel with the pause), so the timer, serial port, OAM DMA, PPU and APU keep running and only the CPU waits. The CGB DMA stall (`step_dma_stall`, PR 2) is the same normal `tick_m_cycle`; it also moves `units_per_m_cycle / 2` bytes of the current block (2 in normal speed, 1 in double speed) from `read_hdma_source` (ROM, cartridge RAM, WRAM, else 0xFF) into VRAM through the blocking `Ppu::write_vram`, after one handshake M-cycle ([[hdma module]], [[CGB DMA]]).
+
+## DMG compatibility mode (follow-up to M11)
+
+- `SystemBus::new` computes `ColorMode` from the model and the header ([[model module]]) and keeps it; `is_compatibility_mode()` is what `GameBoy::is_compatibility_mode()` returns ([[machine module]]). The PPU gets the mode, `CgbRegisters::new(locked)` is locked in the compatibility mode, and the serial port is built from the Dmg `ModelSpec` values there (SC reads 0x7E).
+- `read_model_register` and `write_model_register` dispatch HDMA1-5 only in the Color mode; in the compatibility mode they read 0xFF and ignore writes, so no HDMA starts. VBK goes to the PPU, which keeps bank 0 and reads 0xFE; the palette index and data registers go to the PPU too ([[ppu module]]).

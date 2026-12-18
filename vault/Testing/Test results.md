@@ -35,7 +35,9 @@ vault. M1, M2 and M3 are merged (PR #1, #2, #3).
 | rtc3test basic, range, sub-second writes | Pass | 3 of 3 screens (new in M7) |
 | `advance_rtc` API test | Pass | `tests/rtc.rs` (new in M7) |
 | mooneye `boot_div-*`, `boot_hwio-*`, `boot_regs` for dmg0, mgb, sgb | Not targeted | APU register reads (M6) or other models; the core models the DMG ABC post-boot state |
-| mooneye `boot_div-cgbABCDE`, `boot_regs-cgb` | Pass | on `Model::Cgb`, since the known-gaps fix after M11 PR 4 ([[Test suites]]) |
+| mooneye `boot_div-cgbABCDE`, `boot_regs-cgb` | Pass | on `Model::Cgb`, since the known-gaps fix after M11 PR 4; they run in the compatibility mode since the change after it ([[Test suites]]) |
+| mooneye `boot_hwio-C`, `unused_hwio-C` | Pass | on `Model::Cgb` in the compatibility mode ([[Test suites]]) |
+| dmg-acid2 on `Model::Cgb` | Pass | against `dmg-acid2-cgb.png`, pixel for pixel |
 | blargg dmg_sound | Pass | 12 of 12 (`01-registers` to `12-wave write while on`) through the cartridge-RAM result runner (new in M6) |
 | audio tests (`tests/audio.rs`) | Pass | silence exactly zero, about 803 samples per frame at 48 kHz, DAC decay (new in M6) |
 | blargg cgb_sound | Pass | 12 of 12 on `Model::Cgb` (M11 PR 3); five of them (08, 09, 10, 11, 12) failed on the DMG behaviour before the CGB differences were added |
@@ -129,7 +131,7 @@ Not checked:
 
 ## M11 (known-gaps fix after PR 4)
 
-On `bugfix/m11-known-gaps` (2026-12-18, from master `fd7065a`, PR 4 being merged as PR #15): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo clippy -p gb-core --all-targets -- -D warnings` (with and without `--features cgb`), `cargo test --workspace --no-fail-fast`, `cargo test -p gb-core` (with and without the feature) pass; `gb-core` builds for the three cross targets with and without the feature.
+On `bugfix/m11-known-gaps` (2026-12-18, from master `fd7065a`; merged as PR #16, merge `aa97056`): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo clippy -p gb-core --all-targets -- -D warnings` (with and without `--features cgb`), `cargo test --workspace --no-fail-fast`, `cargo test -p gb-core` (with and without the feature) pass; `gb-core` builds for the three cross targets with and without the feature.
 
 AGE speed-switch ROMs on `Model::Cgb` (before / after the pause was rebuilt, [[CGB speed switch]]):
 
@@ -173,7 +175,7 @@ The extra M-cycle of an HBlank block (9 instead of Pan Docs' 8 in normal speed) 
 
 ## M11 (CGB sound differences, PR 3 of 4)
 
-On `feature/m11-cgb-sound` (2026-12-18, not merged): the same format and cross-target checks as PR 2 pass. blargg `cgb_sound` 01-12 on `Model::Cgb`: after the runner fix (below) and before the CGB differences 08 (len ctr during power), 09 (wave read while on), 10 (wave trigger while on), 11 (regs after power) and 12 (wave) failed and 01-07 passed; after them all twelve pass. `dmg_sound` 01-12 still pass on the Dmg model. PCM12 and PCM34 are checked by one test in `tests/cgb.rs`; no ROM here checks their values over time.
+On `feature/m11-cgb-sound` (2026-12-18; merged as PR #14, merge `152a05f`): the same format and cross-target checks as PR 2 pass. blargg `cgb_sound` 01-12 on `Model::Cgb`: after the runner fix (below) and before the CGB differences 08 (len ctr during power), 09 (wave read while on), 10 (wave trigger while on), 11 (regs after power) and 12 (wave) failed and 01-07 passed; after them all twelve pass. `dmg_sound` 01-12 still pass on the Dmg model. PCM12 and PCM34 are checked by one test in `tests/cgb.rs`; no ROM here checks their values over time.
 
 The cartridge-RAM runner used to stop as soon as it saw the signature with status 0, which is the state for about 50 T-cycles before the ROM writes 0x80, so every `dmg_sound` test passed without running the ROM. The runner now waits for the status 0x80 and then for the end of the run; the twelve `dmg_sound` ROMs pass honestly.
 
@@ -189,7 +191,7 @@ emulated time (derived: 53.48 / 60).
 
 ## Known failing behaviour (not caught by any test)
 
-- CGB: two of the six AGE speed-switch ROMs fail: `spsw-tima-cgbE` (the model is CGB C) and `spsw-mode0-cgbBCE` (the STAT mode-0 phase in normal speed and after a switch). The mooneye `boot_hwio-C`, `unused_hwio-C`, `boot_div-cgb0` and `vblank_stat_intr-C` fail, the first two for want of the compatibility mode. Mealybug `hdma_timing-C` fails.
+- CGB: two of the six AGE speed-switch ROMs fail: `spsw-tima-cgbE` (the model is CGB C) and `spsw-mode0-cgbBCE` (the STAT mode-0 phase in normal speed and after a switch). The mooneye `boot_div-cgb0` and `vblank_stat_intr-C` fail, and the seven AGE `ncm` ROMs of the C model (compatibility-mode PPU timing; [[Test suites]]). Mealybug `hdma_timing-C` fails.
 Behaviour that no test covers (the dispatch and timer paths are now checked by mooneye ROMs, see above):
 
 - Dispatch with the HALT bug armed (the vectors report no pending interrupts; no mooneye ROM is known to cover it).
@@ -216,4 +218,20 @@ works as a whole, see [[Development]]).
 - 2026-12-18: M11 PR 2 added `cgb-acid2` and six DMA and palette ROMs to `tests/cgb.rs`; all pass except mealybug `hdma_timing-C`, which was tried and is not in the suite.
 - 2026-12-18: M11 PR 3 added blargg `cgb_sound` 01-12 and the PCM test; all pass; the cartridge-RAM runner was fixed to wait for the running status.
 - 2026-12-18: the known-gaps fix after M11 PR 4 rebuilt the speed-switch pause: four of six AGE ROMs pass, plus mooneye `boot_div-cgbABCDE` and `boot_regs-cgb`; the flaky debugger test was fixed.
+- 2026-12-18: the DMG compatibility mode: dmg-acid2 on the Color model matches `dmg-acid2-cgb.png`; mooneye `boot_hwio-C` and `unused_hwio-C` pass; the AGE `ncm` ROMs and `vblank_stat_intr-C` fail.
 - 2026-12-17: M11 PR 1 added `tests/model.rs`, `tests/cgb.rs` and the CGB runs of the DMG-forced suites; all pass with and without the feature.
+
+## M11 (DMG compatibility mode)
+
+On `feature/cgb-compatibility-mode` (2026-12-18, from master `aa97056`): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo clippy -p gb-core --all-targets -- -D warnings` (with and without `--features cgb`), `cargo test --workspace --no-fail-fast`, `cargo test -p gb-core` (with and without the feature) pass; `gb-core` builds for the three cross targets with and without the feature; the web job's `pnpm install --frozen-lockfile`, `pnpm build:wasm`, `pnpm build` and `pnpm format:check` pass.
+
+Monochrome ROMs on `Model::Cgb` (before: full Color mode, after: compatibility mode):
+
+| ROM | Before | After | Remark |
+| --- | --- | --- | --- |
+| dmg-acid2 against `dmg-acid2-cgb.png` | not run | Pass | pixel for pixel; the default compatibility palettes and the DMG renderer |
+| mooneye `boot_hwio-C` | Fail | Pass | nine registers (SC, KEY1, RP, FF70, FF74, VBK, BCPS, OCPS, OCPD and OPRI as in the compatibility mode) |
+| mooneye `bits/unused_hwio-C` | Fail | Pass | BCPD and OCPD read 0xFF whatever is written |
+| mooneye `ppu/vblank_stat_intr-C` | Fail | Fail | PPU timing; unchanged |
+| mooneye `boot_regs-cgb`, `boot_div-cgbABCDE`, `rapid_toggle` | Pass | Pass | now run in the compatibility mode |
+| AGE `ncm` ROMs (BC variants) | not run | Fail | seven ROMs, see [[Test suites]]; the PPU timing is not bent |

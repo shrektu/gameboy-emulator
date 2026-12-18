@@ -57,7 +57,7 @@ impl GraphicsView {
         ui.weak(SNAPSHOT_NOTE);
         let frame = Frame {
             snapshot,
-            regs: Registers::read(&snapshot.memory).with_color(snapshot.video.is_color()),
+            regs: Registers::read(&snapshot.memory).with_video(&snapshot.video),
             zoom: self.zoom as f32,
         };
         match self.sub_view {

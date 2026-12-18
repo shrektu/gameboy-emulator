@@ -5,7 +5,7 @@ updated: 2026-12-15
 
 # video module
 
-Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/video.rs` (51 lines). Public module
+Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/video.rs` (51 lines; `rgb555` is `pub(crate)` for the compatibility palettes). Public module
 (`pub mod video` in `lib.rs`). Design: [[ADR-0005 No framebuffer in the core]].
 
 ## Responsibility

@@ -22,6 +22,7 @@ const DOUBLE_UNITS_PER_M_CYCLE: u8 = 2;
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct CgbRegisters {
+    locked: bool,
     double_speed: bool,
     switch_armed: bool,
     wram_bank: u8,
@@ -33,6 +34,17 @@ pub(crate) struct CgbRegisters {
 }
 
 impl CgbRegisters {
+    pub(crate) fn new(locked: bool) -> CgbRegisters {
+        CgbRegisters {
+            locked,
+            ..CgbRegisters::default()
+        }
+    }
+
+    fn is_locked(&self, address: u16) -> bool {
+        self.locked && matches!(address, REG_KEY1 | REG_RP | REG_SVBK | REG_UNDOCUMENTED_74)
+    }
+
     pub(crate) fn is_double_speed(&self) -> bool {
         self.double_speed
     }
@@ -59,6 +71,9 @@ impl CgbRegisters {
     }
 
     pub(crate) fn read(&self, address: u16) -> u8 {
+        if self.is_locked(address) {
+            return OPEN_BUS;
+        }
         match address {
             REG_KEY1 => self.read_key1(),
             REG_RP => self.rp | RP_UNUSED_BITS,
@@ -72,6 +87,9 @@ impl CgbRegisters {
     }
 
     pub(crate) fn write(&mut self, address: u16, value: u8) {
+        if self.is_locked(address) {
+            return;
+        }
         match address {
             REG_KEY1 => self.switch_armed = (value & KEY1_ARMED_BIT) != 0,
             REG_RP => self.rp = value & RP_WRITABLE_MASK,

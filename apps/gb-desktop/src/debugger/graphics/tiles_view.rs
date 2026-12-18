@@ -1,8 +1,8 @@
 use eframe::egui::{self, Color32, Sense, Ui, vec2};
 
 use super::decode::{
-    COLORS_PER_PALETTE, Colors, PLAIN_PALETTE, Registers, RgbaImage, TILE_COUNT, TILE_PIXELS,
-    TILES_PER_ROW, shade_colors, tile_info, tiles_image,
+    COLORS_PER_PALETTE, Colors, RgbaImage, TILE_COUNT, TILE_PIXELS, TILES_PER_ROW, map_shades,
+    tile_info, tiles_image,
 };
 use super::decode_cgb::{PALETTE_COUNT, palette_colors, raw_color, tiles_image_cgb};
 use super::paint::{Frame, hovered_pixel, show_texture};
@@ -33,15 +33,6 @@ const MONOCHROME_CHOICES: [PaletteChoice; 4] = [
 ];
 
 impl PaletteChoice {
-    fn byte(self, regs: &Registers) -> u8 {
-        match self {
-            Self::Bgp => regs.bgp,
-            Self::Obp0 => regs.obp0,
-            Self::Obp1 => regs.obp1,
-            Self::Plain | Self::Background(_) | Self::Object(_) => PLAIN_PALETTE,
-        }
-    }
-
     fn key(self) -> u8 {
         match self {
             Self::Plain => 0,
@@ -69,10 +60,14 @@ impl PaletteChoice {
     }
 
     fn colors(self, frame: &Frame) -> Colors {
+        let regs = &frame.regs;
         match self {
             Self::Background(palette) => palette_colors(&frame.video().bg_palette, palette),
             Self::Object(palette) => palette_colors(&frame.video().obj_palette, palette),
-            _ => shade_colors(PLAIN_PALETTE),
+            Self::Plain => regs.shades.background,
+            Self::Bgp => map_shades(regs.bgp, &regs.shades.background),
+            Self::Obp0 => map_shades(regs.obp0, &regs.shades.objects[0]),
+            Self::Obp1 => map_shades(regs.obp1, &regs.shades.objects[1]),
         }
     }
 }
@@ -93,10 +88,11 @@ fn hover_text(index: usize, bank: Option<usize>) -> String {
 }
 
 fn tiles_picture(frame: &Frame, choice: PaletteChoice) -> RgbaImage {
+    let colors = choice.colors(frame);
     if frame.is_color() {
-        tiles_image_cgb(frame.video(), &choice.colors(frame))
+        tiles_image_cgb(frame.video(), &colors)
     } else {
-        tiles_image(frame.memory(), choice.byte(&frame.regs))
+        tiles_image(frame.memory(), &colors)
     }
 }
 

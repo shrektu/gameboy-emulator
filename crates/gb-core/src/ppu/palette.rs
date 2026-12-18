@@ -8,7 +8,7 @@ const INDEX_WRITABLE_MASK: u8 = 0xBF;
 const AUTO_INCREMENT_BIT: u8 = 0x80;
 const COLOR_MASK: u16 = 0x7FFF;
 const COLOR_BYTES: usize = 2;
-const COLORS_PER_PALETTE: usize = 4;
+pub(super) const COLORS_PER_PALETTE: usize = 4;
 const PALETTE_BYTES: usize = COLOR_BYTES * COLORS_PER_PALETTE;
 const WHITE_LOW_BYTE: u8 = 0xFF;
 const WHITE_HIGH_BYTE: u8 = 0x7F;
@@ -32,6 +32,17 @@ impl ColorPalette {
             index: 0,
             auto_increment: false,
         }
+    }
+
+    pub(super) fn preloaded(palettes: &[[Pixel; COLORS_PER_PALETTE]]) -> ColorPalette {
+        let mut palette = ColorPalette::white();
+        palette.auto_increment = true;
+        for color in palettes.iter().flatten() {
+            for byte in color.to_le_bytes() {
+                palette.write_data(false, byte);
+            }
+        }
+        palette
     }
 
     pub(super) fn black() -> ColorPalette {

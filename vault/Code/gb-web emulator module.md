@@ -18,7 +18,7 @@ Times ending in `now_ms` are `performance.now()` values; `unix_secs` is `Date.no
 
 | Method (JavaScript name) | Behaviour |
 | --- | --- |
-| `new Emulator(rom, save, sampleRate, nowMs, unixSecs)` | parses the header, decodes the save if given, restores the clock; throws a text on a bad ROM or a save of the wrong size |
+| `new Emulator(rom, save, sampleRate, nowMs, unixSecs, colorizeMonochrome)` | parses the header, decodes the save if given, restores the clock; with `colorizeMonochrome` true the machine is built on `Model::Cgb`, so a monochrome ROM runs in the DMG compatibility mode (otherwise `GameBoy::new`); throws a text on a bad ROM or a save of the wrong size |
 | `title()` | the header title, up to the first byte that is not printable ASCII |
 | `hasBattery()` | whether the cartridge keeps a save; without a battery the save methods return nothing |
 | `setButton(button, pressed)` | changes one button; `Button` is the second exported type |

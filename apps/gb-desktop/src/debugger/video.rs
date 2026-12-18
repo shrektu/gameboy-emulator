@@ -7,6 +7,7 @@ pub(crate) const VRAM_BANK_BYTES: usize = 0x2000;
 
 pub(crate) struct VideoSnapshot {
     pub(crate) model: Model,
+    compatibility: bool,
     pub(crate) vram: [Vec<u8>; VRAM_BANK_COUNT],
     pub(crate) bg_palette: [u8; PALETTE_RAM_BYTES],
     pub(crate) obj_palette: [u8; PALETTE_RAM_BYTES],
@@ -22,6 +23,7 @@ impl VideoSnapshot {
     pub(crate) fn capture(gb: &Machine) -> Self {
         Self {
             model: gb.model(),
+            compatibility: gb.is_compatibility_mode(),
             vram: [read_bank(gb, 0), read_bank(gb, 1)],
             bg_palette: gb.background_palette_ram(),
             obj_palette: gb.object_palette_ram(),
@@ -29,6 +31,10 @@ impl VideoSnapshot {
     }
 
     pub(crate) fn is_color(&self) -> bool {
-        self.model == Model::Cgb
+        self.model == Model::Cgb && !self.compatibility
+    }
+
+    pub(crate) fn is_compatibility(&self) -> bool {
+        self.compatibility
     }
 }

@@ -16,6 +16,13 @@
         <button id="export-btn" type="button" disabled>Export save</button>
         <button id="import-btn" type="button" disabled>Import save</button>
         <input id="save-input" type="file" accept=".sav" hidden />
+        <label
+          class="option"
+          title="Applies to the next ROM you load; the running game is not restarted."
+        >
+          <input id="colorize-input" type="checkbox" />
+          Monochrome games in colour
+        </label>
       </div>
       <canvas id="screen" width="160" height="144"></canvas>
       <p id="status" class="status">Drop a .gb ROM or click Load ROM.</p>

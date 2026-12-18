@@ -16,6 +16,8 @@ const MENU_BAR_HEIGHT: f32 = 24.0;
 const TEXTURE_NAME: &str = "gb-screen";
 const ROM_FILTER_NAME: &str = "Game Boy ROMs";
 const ROM_EXTENSIONS: &[&str] = &["gb", "gbc"];
+const COLORIZE_LABEL: &str = "Monochrome games in colour";
+const COLORIZE_HOVER: &str = "Applies to the next ROM you open; the running game is not restarted.";
 
 pub fn window_size(scale: usize) -> Vec2 {
     screen_size(scale) + Vec2::new(0.0, MENU_BAR_HEIGHT)
@@ -38,6 +40,7 @@ pub struct GbApp {
     input: InputState,
     initial_rom: Option<PathBuf>,
     debugger: Option<DebuggerWindow>,
+    colorize_monochrome: bool,
 }
 
 impl GbApp {
@@ -52,12 +55,13 @@ impl GbApp {
             input: InputState::new(),
             initial_rom,
             debugger: None,
+            colorize_monochrome: false,
         }
     }
 
     fn open_rom(&mut self, path: &Path, ctx: &egui::Context) {
         self.close_rom();
-        match EmulatorHandle::start(path, Some(ctx.clone())) {
+        match EmulatorHandle::start(path, Some(ctx.clone()), self.colorize_monochrome) {
             Ok(handle) => {
                 self.save_warning = handle.save_warning();
                 self.emulator = Some(handle);
@@ -170,6 +174,8 @@ impl GbApp {
                         }
                         ui.close();
                     }
+                    ui.checkbox(&mut self.colorize_monochrome, COLORIZE_LABEL)
+                        .on_hover_text(COLORIZE_HOVER);
                 });
 
                 ui.menu_button("Debug", |ui| {

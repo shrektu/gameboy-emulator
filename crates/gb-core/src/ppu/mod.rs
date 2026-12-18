@@ -1,9 +1,11 @@
+mod compat_palettes;
 mod palette;
 mod render;
 mod render_cgb;
 
-use crate::model::{PALETTE_RAM_BYTES, VRAM_BANKS};
+use crate::model::{ColorMode, PALETTE_RAM_BYTES, VRAM_BANKS};
 use crate::video::{DMG_SHADES, Pixel, SCREEN_WIDTH};
+use compat_palettes::DEFAULT_COMPAT_PALETTES;
 use palette::ColorPalette;
 
 const VRAM_SIZE: usize = 8 * 1024;
@@ -97,6 +99,7 @@ pub(crate) struct Ppu {
     vram: [[u8; VRAM_SIZE]; VRAM_BANKS],
     vram_bank: u8,
     cgb_mode: bool,
+    compat_mode: bool,
     bg_palette: ColorPalette,
     obj_palette: ColorPalette,
     object_priority_by_x: bool,
@@ -129,13 +132,17 @@ pub(crate) struct Ppu {
 }
 
 impl Ppu {
-    pub(crate) fn new(cgb_mode: bool) -> Ppu {
+    pub(crate) fn new(mode: ColorMode) -> Ppu {
+        let cgb_mode = mode == ColorMode::Color;
+        let compat_mode = mode == ColorMode::Compatibility;
+        let (bg_palette, obj_palette) = initial_palettes(compat_mode);
         let mut ppu = Ppu {
             vram: [[0; VRAM_SIZE]; VRAM_BANKS],
             vram_bank: 0,
             cgb_mode,
-            bg_palette: ColorPalette::white(),
-            obj_palette: ColorPalette::black(),
+            compat_mode,
+            bg_palette,
+            obj_palette,
             object_priority_by_x: !cgb_mode,
             oam: [0; OAM_SIZE],
             lcdc: DMG_LCDC,
@@ -362,6 +369,10 @@ impl Ppu {
         self.reported_mode() == MODE_DRAWING
     }
 
+    fn is_palette_data_blocked(&self) -> bool {
+        self.compat_mode || self.is_vram_blocked()
+    }
+
     pub(crate) fn is_hblank(&self) -> bool {
         self.reported_mode() == MODE_HBLANK
     }
@@ -387,7 +398,9 @@ impl Ppu {
     }
 
     pub(crate) fn write_vram_bank(&mut self, value: u8) {
-        self.vram_bank = value & VRAM_BANK_MASK;
+        if self.cgb_mode {
+            self.vram_bank = value & VRAM_BANK_MASK;
+        }
     }
 
     pub(crate) fn read_vram(&self, offset: u16) -> u8 {
@@ -404,7 +417,7 @@ impl Ppu {
     }
 
     pub(crate) fn read_cgb_register(&self, address: u16) -> u8 {
-        let blocked = self.is_vram_blocked();
+        let blocked = self.is_palette_data_blocked();
         match address {
             REG_BCPS => self.bg_palette.read_index(),
             REG_BCPD => self.bg_palette.read_data(blocked),
@@ -416,7 +429,7 @@ impl Ppu {
     }
 
     pub(crate) fn write_cgb_register(&mut self, address: u16, value: u8) {
-        let blocked = self.is_vram_blocked();
+        let blocked = self.is_palette_data_blocked();
         match address {
             REG_BCPS => self.bg_palette.write_index(value),
             REG_BCPD => self.bg_palette.write_data(blocked, value),
@@ -440,7 +453,7 @@ impl Ppu {
     }
 
     fn debug_palette(&self, palette: &ColorPalette) -> [u8; PALETTE_RAM_BYTES] {
-        if self.cgb_mode {
+        if self.cgb_mode || self.compat_mode {
             palette.bytes()
         } else {
             [0; PALETTE_RAM_BYTES]
@@ -559,6 +572,18 @@ impl Ppu {
             self.wy_triggered = true;
         }
         self.update_stat_line()
+    }
+}
+
+fn initial_palettes(compat_mode: bool) -> (ColorPalette, ColorPalette) {
+    if compat_mode {
+        let palettes = &DEFAULT_COMPAT_PALETTES;
+        (
+            ColorPalette::preloaded(&[palettes.background]),
+            ColorPalette::preloaded(&[palettes.object0, palettes.object1]),
+        )
+    } else {
+        (ColorPalette::white(), ColorPalette::black())
     }
 }
 

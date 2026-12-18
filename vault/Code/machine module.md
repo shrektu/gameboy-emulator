@@ -5,7 +5,7 @@ updated: 2026-12-18
 
 # machine module
 
-Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/machine.rs` (179 lines).
+Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/machine.rs` (197 lines).
 
 ## Responsibility
 
@@ -116,4 +116,4 @@ Driven through `GameBoy` by `tests/blargg.rs`, `tests/mooneye.rs`, `tests/joypad
 - `step` and the value it returns are in 4.194304 MHz units in both speeds, because the bus counts the fixed clock. `T_CYCLES_PER_FRAME` (70,224) therefore stays the frame length, also for the LCD-off frame, in double speed.
 - `step` first calls `bus.begin_step()`, which starts a pending HBlank block ([[CGB DMA]]). A stall (the CGB speed switch pause, [[CGB speed switch]], and a CGB DMA block, [[hdma module]]) makes `step` run one stalled bus M-cycle instead of a CPU step, so `run_frame_inner` delivers lines, audio and the frame end during it. `run_until` calls `stop` only when no stall is pending, i.e. after the step that ends the stall (the CPU state does not change during it, so a breakpoint at the next PC would otherwise fire on every stalled cycle); a frame end inside a stall still ends the frame.
 
-Known gaps added: no DMG compatibility mode on a CGB (a forced `Model::Cgb` on a monochrome ROM runs in full CGB mode); with the feature on, a Dmg-model machine still allocates the CGB-sized RAM.
+Known gaps added: with the feature on, a Dmg-model machine still allocates the CGB-sized RAM. (The DMG compatibility mode was added afterwards: `Model::Cgb` on a monochrome ROM runs in it; `is_compatibility_mode()` is the read-only public call that says so, and the desktop debugger uses it; see [[bus module]].)

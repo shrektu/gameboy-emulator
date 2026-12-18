@@ -5,7 +5,7 @@ updated: 2026-12-17
 
 # gb-desktop emulator module
 
-Part of [[Home]]; see [[gb-desktop overview]]. File: `apps/gb-desktop/src/emulator.rs` (299 lines). Since M9 the thread itself is in [[gb-desktop session module]].
+Part of [[Home]]; see [[gb-desktop overview]]. File: `apps/gb-desktop/src/emulator.rs` (335 lines). Since M9 the thread itself is in [[gb-desktop session module]].
 
 ## Responsibility
 
@@ -88,3 +88,7 @@ the first non-zero frame (2 s timeout), stops, and checks the `.sav` is 8 KiB wi
 - Pauses are measured with `Instant`, which may not count the time the computer sleeps, so the cartridge clock can
   fall behind when the computer sleeps during a pause. The browser host measures pauses with Unix time instead
   ([[ADR-0012 Browser pacing audio transport and saves]]).
+
+## Monochrome games in colour (follow-up to M11)
+
+`EmulatorHandle::start(path, ctx, colorize_monochrome)` builds the machine with `build_machine`: `GameBoy::with_model(..., Model::Cgb)` when the option is on (a monochrome ROM then runs in the DMG compatibility mode, a `.gbc` ROM as always), otherwise `GameBoy::new` as before. Battery saves use the same file in both modes. Test: `colorize_option_runs_a_monochrome_rom_in_compatibility_mode`.

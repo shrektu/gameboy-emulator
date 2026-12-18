@@ -13,6 +13,8 @@ const HEX_RADIX = 16;
 const HEX_PAD_LEN = 2;
 const HIDDEN_SAVE_RETRY_DELAY_MS = 1000;
 const HIDDEN_SAVE_RETRY_ATTEMPTS = 3;
+const COLORIZE_STORAGE_KEY = "colorize-monochrome";
+const COLORIZE_ENABLED = "1";
 
 const canvas = document.getElementById("screen") as HTMLCanvasElement;
 const ctx2d = canvas.getContext("2d")!;
@@ -23,6 +25,7 @@ const pauseBtn = document.getElementById("pause-btn") as HTMLButtonElement;
 const exportBtn = document.getElementById("export-btn") as HTMLButtonElement;
 const importBtn = document.getElementById("import-btn") as HTMLButtonElement;
 const saveInput = document.getElementById("save-input") as HTMLInputElement;
+const colorizeInput = document.getElementById("colorize-input") as HTMLInputElement;
 
 const audio = new WebAudioOutput();
 const input = new InputController();
@@ -32,6 +35,7 @@ interface ImportTarget {
   emu: Emulator;
   rom: Uint8Array;
   hash: string;
+  colorize: boolean;
 }
 
 interface LoadedGame {
@@ -43,6 +47,7 @@ interface LoadedGame {
 let emulator: Emulator | null = null;
 let currentRom: Uint8Array | null = null;
 let currentRomHash = "";
+let currentColorize = false;
 let pendingImportTarget: ImportTarget | null = null;
 let userPaused = false;
 let rafId: number | null = null;
@@ -69,9 +74,37 @@ const wasmReady: Promise<boolean> = (async () => {
   }
 })();
 
+colorizeInput.checked = readColorizePreference();
+colorizeInput.addEventListener("change", () => {
+  writeColorizePreference(colorizeInput.checked);
+});
+colorizeInput.addEventListener("click", (event) => {
+  blurOnPointerClick(colorizeInput, event);
+});
+
 audio.setStateChangeHandler((running) => {
   emulator?.setAudioActive(running);
 });
+
+function readColorizePreference(): boolean {
+  try {
+    return localStorage.getItem(COLORIZE_STORAGE_KEY) === COLORIZE_ENABLED;
+  } catch {
+    return false;
+  }
+}
+
+function writeColorizePreference(enabled: boolean): void {
+  try {
+    if (enabled) {
+      localStorage.setItem(COLORIZE_STORAGE_KEY, COLORIZE_ENABLED);
+    } else {
+      localStorage.removeItem(COLORIZE_STORAGE_KEY);
+    }
+  } catch {
+    return;
+  }
+}
 
 function setStatus(text: string): void {
   statusEl.textContent = text;
@@ -260,9 +293,10 @@ function createEmulator(
   romBytes: Uint8Array,
   saveBytes: Uint8Array | undefined,
   sampleRate: number,
+  colorize: boolean,
 ): Emulator {
   const nowMs = performance.now();
-  const emu = new Emulator(romBytes, saveBytes, sampleRate, nowMs, unixSecsNow());
+  const emu = new Emulator(romBytes, saveBytes, sampleRate, nowMs, unixSecsNow(), colorize);
   emu.setPaused(true, nowMs, unixSecsNow());
   return emu;
 }
@@ -287,6 +321,7 @@ async function restoreBatteryGame(
   romBytes: Uint8Array,
   sampleRate: number,
   myGen: number,
+  colorize: boolean,
 ): Promise<LoadedGame | null> {
   let romHash: string;
   try {
@@ -314,7 +349,7 @@ async function restoreBatteryGame(
   }
 
   try {
-    const emu = createEmulator(romBytes, existingSave, sampleRate);
+    const emu = createEmulator(romBytes, existingSave, sampleRate, colorize);
     return { emu, romHash, warning: "" };
   } catch (err) {
     try {
@@ -361,15 +396,16 @@ async function loadRomFile(file: File, myGen: number): Promise<void> {
   if (myGen !== loadGeneration) {
     return;
   }
+  const colorize = colorizeInput.checked;
   let freshEmu: Emulator;
   try {
-    freshEmu = createEmulator(romBytes, undefined, sampleRate);
+    freshEmu = createEmulator(romBytes, undefined, sampleRate, colorize);
   } catch (err) {
     setStatus(`Failed to load ROM: ${String(err)}`);
     return;
   }
   const game = freshEmu.hasBattery()
-    ? await restoreBatteryGame(freshEmu, romBytes, sampleRate, myGen)
+    ? await restoreBatteryGame(freshEmu, romBytes, sampleRate, myGen, colorize)
     : { emu: freshEmu, romHash: "", warning: "" };
   if (!game || myGen !== loadGeneration) {
     return;
@@ -377,6 +413,7 @@ async function loadRomFile(file: File, myGen: number): Promise<void> {
 
   currentRom = romBytes;
   currentRomHash = game.romHash;
+  currentColorize = colorize;
   userPaused = false;
   game.emu.setAudioActive(false);
   updateControls(game.emu.hasBattery());
@@ -392,7 +429,7 @@ async function importSave(file: File, target: ImportTarget): Promise<void> {
     const saveBytes = new Uint8Array(await file.arrayBuffer());
     await whenWritesSettled();
     const sampleRate = await audio.init().catch(() => DEFAULT_SAMPLE_RATE);
-    const nextEmu = createEmulator(target.rom, saveBytes, sampleRate);
+    const nextEmu = createEmulator(target.rom, saveBytes, sampleRate, target.colorize);
     await storeSave(target.hash, saveBytes);
     nextEmu.setAudioActive(audio.isRunning());
     installEmulator(nextEmu, " (imported save)");
@@ -407,14 +444,15 @@ function handleRomFile(file: File): void {
 }
 
 function releaseControlFocus(): void {
-  if (document.activeElement instanceof HTMLButtonElement) {
-    document.activeElement.blur();
+  const active = document.activeElement;
+  if (active instanceof HTMLButtonElement || active instanceof HTMLInputElement) {
+    active.blur();
   }
 }
 
-function blurOnPointerClick(button: HTMLButtonElement, event: MouseEvent): void {
+function blurOnPointerClick(control: HTMLElement, event: MouseEvent): void {
   if (event.detail !== 0) {
-    button.blur();
+    control.blur();
   }
 }
 
@@ -432,6 +470,7 @@ importBtn.addEventListener("click", (event) => {
     emu: emulator,
     rom: currentRom,
     hash: currentRomHash,
+    colorize: currentColorize,
   };
   saveInput.click();
 });

@@ -5,7 +5,7 @@ updated: 2026-12-17
 
 # cgb module
 
-Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/cgb.rs` (96 lines). Hardware: [[CGB registers]],
+Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/cgb.rs` (114 lines). Hardware: [[CGB registers]],
 [[CGB speed switch]].
 
 ## Responsibility
@@ -14,7 +14,7 @@ Hold the CGB registers that need no other peripheral: KEY1 and the speed state, 
 
 ## Type
 
-`CgbRegisters { double_speed, switch_armed, wram_bank, rp, undocumented_72..75 }` (`Default`). The bus creates it for every
+`CgbRegisters { locked, double_speed, switch_armed, wram_bank, rp, undocumented_72..75 }` (`Default`; `new(locked)` is what the bus calls). The bus creates it for every
 model but reaches it only when `Model::is_cgb()`.
 
 - `read(address)` and `write(address, value)` dispatch the seven registers; any other address reads 0xFF and ignores writes.
@@ -23,6 +23,7 @@ model but reaches it only when `Model::is_cgb()`.
   is ever received). FF72 and FF73 are 8-bit registers, FF74 too, FF75 stores bits 4-6 and reads the rest as 1.
 - `is_switch_armed()` reports the arm bit; `complete_speed_switch()` clears it and toggles the speed (the bus checks the arm bit first).
 - `units_per_m_cycle()` is 4 in normal speed and 2 in double speed, the number of fixed-clock units one M-cycle takes ([[bus module]]).
+- `locked` is true in the DMG compatibility mode: KEY1, RP, SVBK and FF74 then read 0xFF and ignore writes (as `boot_hwio-C` and `unused_hwio-C` require), so the speed switch is never armed and WRAM stays on bank 1. FF72, FF73 and FF75 stay readable and writable.
 - VBK (FF4F) is in the PPU, not here ([[ppu module]]). FF4C is not stored and reads 0xFF.
 
 ## Tests

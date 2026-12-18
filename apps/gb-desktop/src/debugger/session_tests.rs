@@ -53,7 +53,7 @@ fn start_with(code: &[u8], subroutine: &[u8]) -> EmulatorHandle {
     let dir = unique_temp_dir("debugger");
     let path = dir.join("debug.gb");
     std::fs::write(&path, rom).expect("write rom");
-    EmulatorHandle::start(&path, None).expect("start emulator")
+    EmulatorHandle::start(&path, None, false).expect("start emulator")
 }
 
 fn call_loop() -> EmulatorHandle {

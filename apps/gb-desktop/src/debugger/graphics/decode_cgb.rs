@@ -2,8 +2,8 @@ use gb_core::PALETTE_RAM_BYTES;
 use gb_core::video::{Pixel, to_rgba8888};
 
 use super::decode::{
-    COLORS_PER_PALETTE, CellInfo, Colors, Flip, Layer, Registers, RgbaImage, TileRef, map_cell,
-    map_image, read, tile_sheet, vram_offset,
+    COLORS_PER_PALETTE, CellInfo, Colors, Flip, Layer, Registers, RgbaImage, Shades, TileRef,
+    map_cell, map_image, read, tile_sheet, vram_offset,
 };
 use crate::debugger::VideoSnapshot;
 
@@ -47,6 +47,13 @@ pub(super) fn raw_color(ram: &[u8; PALETTE_RAM_BYTES], palette: usize, color: us
 
 pub(super) fn palette_colors(ram: &[u8; PALETTE_RAM_BYTES], palette: usize) -> Colors {
     std::array::from_fn(|color| to_rgba8888(raw_color(ram, palette, color)))
+}
+
+pub(super) fn compatibility_shades(video: &VideoSnapshot) -> Shades {
+    Shades {
+        background: palette_colors(&video.bg_palette, 0),
+        objects: std::array::from_fn(|palette| palette_colors(&video.obj_palette, palette)),
+    }
 }
 
 pub(super) fn tiles_image_cgb(video: &VideoSnapshot, colors: &Colors) -> RgbaImage {

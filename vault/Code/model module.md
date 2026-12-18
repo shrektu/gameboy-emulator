@@ -5,7 +5,7 @@ updated: 2026-12-18
 
 # model module
 
-Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/model.rs` (94 lines). Decision:
+Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/model.rs` (121 lines). Decision:
 [[ADR-0013 Console model as runtime data behind a cargo feature]].
 
 ## Responsibility
@@ -24,6 +24,7 @@ pub(crate) struct ModelSpec {
 }
 #[derive(Copy, Clone)]
 pub(crate) struct SoundQuirks { length_follows_power: bool, wave_access_window: bool }
+pub(crate) enum ColorMode { Monochrome, Compatibility, Color }
 pub(crate) const WRAM_BANKS: usize; // 2, or 8 with the feature
 pub(crate) const VRAM_BANKS: usize; // 1, or 2 with the feature
 pub(crate) const CRAM_BYTES: usize; // 1, or 64 with the feature (one colour palette memory)
@@ -40,6 +41,8 @@ pub(crate) const CRAM_BYTES: usize; // 1, or 64 with the feature (one colour pal
 
 - `SoundQuirks` (APU differences as data): Dmg `length_follows_power: false, wave_access_window: true`; Cgb `true, false`. `SystemBus::new` passes `spec.sound` to `Apu::new` ([[apu module]], [[APU]]).
 
+- `Model::color_mode(header)` returns `Monochrome` for the Dmg model (and so always without the feature), `Compatibility` for the Cgb model with a header whose CGB flag is clear, and `Color` for the Cgb model with the flag. The mode is data of the machine, fixed at power-up; `ColorMode` has `cfg_attr(not(feature = "cgb"), allow(dead_code))` because two variants are never built without the feature. The bus holds it ([[bus module]]) and gives it to the PPU ([[ppu module]]); in `Compatibility` the CGB registers are locked ([[cgb module]]) and the serial port takes the Dmg values (SC 0x00, no fast clock; `boot_hwio-C` reads 0x7E).
+
 ## Consumers
 
 `Cpu::new` ([[cpu module]]), `Timer::new`, `Serial::new` and `Dma::new` ([[timer module]], [[serial module]], [[dma module]]) take their
@@ -47,6 +50,6 @@ initial values from the spec; the bus holds the `Model` and asks `is_cgb()` befo
 
 ## Known gaps
 
-- No DMG compatibility mode: a monochrome game forced onto `Model::Cgb` runs in full CGB mode.
-- The CGB PPU and APU start in the DMG state. No other Color power-up value is known from a hardware-verified ROM that does not also need the compatibility mode: the I/O registers `boot_hwio-C` reads (SC 0x7E, KEY1, RP, SVBK, FF74 and OPRI reading 0xFF, BCPS 0xC8, OCPS 0xD0, OCPD 0xFF) are those of a monochrome game on the Color, so they wait for the compatibility mode. A scan of every start line and dot of the PPU (4-dot steps) found no phase for which `vblank_stat_intr-C` passes.
+- The compatibility mode is the Color model's PPU timing with the DMG picture; the AGE `ncm` ROMs and `vblank_stat_intr-C` fail ([[Test results]]). A scan of every start line and dot of the PPU (4-dot steps) found no phase for which `vblank_stat_intr-C` passes.
+- The I/O registers `boot_hwio-C` reads are modelled for the compatibility mode (SC 0x7E, KEY1, RP, SVBK, FF74 and OPRI reading 0xFF, BCPS 0xC8, OCPS 0xD0, OCPD 0xFF).
 - Other post-boot I/O values (PPU, APU) are the DMG ones.

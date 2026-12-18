@@ -1,3 +1,4 @@
+use super::palette::{COLORS_PER_PALETTE, ColorPalette};
 use super::{
     LCDC_BG_ENABLE_BIT, LCDC_BG_MAP_BIT, LCDC_OBJ_ENABLE_BIT, LCDC_TILE_DATA_BIT,
     LCDC_WINDOW_MAP_BIT, OBJ_HEIGHT_8, OBJ_Y_OFFSET, OamObject, Ppu, RENDER_VRAM_BANK, TILE_SIZE,
@@ -20,10 +21,19 @@ pub(super) const ATTR_PRIORITY_BIT: u8 = 0x80;
 pub(super) const ATTR_Y_FLIP_BIT: u8 = 0x40;
 pub(super) const ATTR_X_FLIP_BIT: u8 = 0x20;
 const OAM_ATTR_PALETTE_BIT: u8 = 0x10;
+const OBJ_PALETTE_COUNT: usize = 2;
 
 pub(super) const TRANSPARENT_COLOR: u8 = 0;
 const PALETTE_BITS_PER_COLOR: u8 = 2;
 const PALETTE_SHADE_MASK: u8 = 0x03;
+
+type ShadeTable = [Pixel; COLORS_PER_PALETTE];
+
+#[derive(Copy, Clone)]
+struct MonochromePalettes {
+    background: ShadeTable,
+    objects: [ShadeTable; OBJ_PALETTE_COUNT],
+}
 
 #[derive(Copy, Clone)]
 pub(super) struct ObjectPixel {
@@ -46,20 +56,48 @@ impl Ppu {
             self.render_scanline_cgb();
             return;
         }
+        let palettes = self.monochrome_palettes();
         let mut bg_colors = [TRANSPARENT_COLOR; SCREEN_WIDTH];
-        self.line_buffer.fill(DMG_SHADES[0]);
+        let blank = self.shade_pixel(&self.bg_palette, 0, 0);
+        self.line_buffer.fill(blank);
         if self.lcdc_flag(LCDC_BG_ENABLE_BIT) {
-            self.render_bg(&mut bg_colors);
-            self.render_window(&mut bg_colors);
+            self.render_bg(&mut bg_colors, &palettes.background);
+            self.render_window(&mut bg_colors, &palettes.background);
         }
         if self.lcdc_flag(LCDC_OBJ_ENABLE_BIT) {
-            self.render_objects(&bg_colors);
+            self.render_objects(&bg_colors, &palettes.objects);
         }
     }
 
-    fn render_bg(&mut self, bg_colors: &mut [u8; SCREEN_WIDTH]) {
+    fn monochrome_palettes(&self) -> MonochromePalettes {
+        MonochromePalettes {
+            background: self.shade_table(self.bgp, &self.bg_palette, 0),
+            objects: [
+                self.shade_table(self.obp0, &self.obj_palette, 0),
+                self.shade_table(self.obp1, &self.obj_palette, 1),
+            ],
+        }
+    }
+
+    fn shade_table(&self, register: u8, source: &ColorPalette, palette: u8) -> ShadeTable {
+        core::array::from_fn(|color| {
+            let shift = color * usize::from(PALETTE_BITS_PER_COLOR);
+            let shade = (register >> shift) & PALETTE_SHADE_MASK;
+            self.shade_pixel(source, palette, shade)
+        })
+    }
+
+    fn shade_pixel(&self, source: &ColorPalette, palette: u8, shade: u8) -> Pixel {
+        if self.compat_mode {
+            source.color(palette, shade)
+        } else {
+            DMG_SHADES[usize::from(shade)]
+        }
+    }
+
+    fn render_bg(&mut self, bg_colors: &mut [u8; SCREEN_WIDTH], palette: &ShadeTable) {
         let span = self.bg_span();
-        self.render_tile_map_span(bg_colors, span);
+        self.render_tile_map_span(bg_colors, span, palette);
     }
 
     pub(super) fn bg_span(&self) -> TileMapSpan {
@@ -80,18 +118,23 @@ impl Ppu {
         })
     }
 
-    fn render_window(&mut self, bg_colors: &mut [u8; SCREEN_WIDTH]) {
+    fn render_window(&mut self, bg_colors: &mut [u8; SCREEN_WIDTH], palette: &ShadeTable) {
         if let Some(span) = self.window_span() {
-            self.render_tile_map_span(bg_colors, span);
+            self.render_tile_map_span(bg_colors, span, palette);
         }
     }
 
-    fn render_tile_map_span(&mut self, bg_colors: &mut [u8; SCREEN_WIDTH], span: TileMapSpan) {
+    fn render_tile_map_span(
+        &mut self,
+        bg_colors: &mut [u8; SCREEN_WIDTH],
+        span: TileMapSpan,
+        palette: &ShadeTable,
+    ) {
         let mut map_x = span.first_map_x;
         for (screen_x, bg_color) in bg_colors.iter_mut().enumerate().skip(span.start_x) {
             let color = self.tile_map_color(span.map_base, map_x, span.map_y);
             *bg_color = color;
-            self.line_buffer[screen_x] = apply_palette(self.bgp, color);
+            self.line_buffer[screen_x] = palette[usize::from(color)];
             map_x = map_x.wrapping_add(1);
         }
     }
@@ -117,18 +160,18 @@ impl Ppu {
         )
     }
 
-    fn render_objects(&mut self, bg_colors: &[u8; SCREEN_WIDTH]) {
+    fn render_objects(
+        &mut self,
+        bg_colors: &[u8; SCREEN_WIDTH],
+        palettes: &[ShadeTable; OBJ_PALETTE_COUNT],
+    ) {
         let height = self.obj_height();
         let bg_enabled = self.lcdc_flag(LCDC_BG_ENABLE_BIT);
         let mut winners: [Option<ObjectPixel>; SCREEN_WIDTH] = [None; SCREEN_WIDTH];
 
         for &obj in self.visible_objects() {
             let (tile_addr, row) = self.object_tile_and_row(obj, height);
-            let palette = if (obj.attr & OAM_ATTR_PALETTE_BIT) != 0 {
-                self.obp1
-            } else {
-                self.obp0
-            };
+            let palette = &palettes[usize::from((obj.attr & OAM_ATTR_PALETTE_BIT) != 0)];
             let behind_bg = (obj.attr & ATTR_PRIORITY_BIT) != 0;
 
             for (screen_x, tile_col) in object_columns(obj) {
@@ -140,7 +183,7 @@ impl Ppu {
                 }
                 winners[screen_x] = Some(ObjectPixel {
                     x: obj.x,
-                    pixel: apply_palette(palette, color),
+                    pixel: palette[usize::from(color)],
                     behind_bg,
                 });
             }
@@ -202,9 +245,4 @@ pub(super) fn object_columns(obj: OamObject) -> impl Iterator<Item = (usize, u8)
 
 pub(super) fn flip_if(value: u8, flip: bool) -> u8 {
     if flip { TILE_SIZE - 1 - value } else { value }
-}
-
-fn apply_palette(palette: u8, color: u8) -> Pixel {
-    let shade = (palette >> (color * PALETTE_BITS_PER_COLOR)) & PALETTE_SHADE_MASK;
-    DMG_SHADES[usize::from(shade)]
 }
