@@ -65,6 +65,6 @@ tests compare frames as DMG shade indices.
 ## Not modelled
 
 - Mid-line register changes, per-pixel FIFO effects, WX = 0 fine-scroll effects, the WX = 166 glitch.
-- On the Cgb model: mid-scanline palette or attribute changes, colour correction and the DMG compatibility palettes; the colour picture itself is in [[CGB palettes]].
+- On the Cgb model: mid-scanline palette or attribute changes, colour correction and the per-title compatibility palettes; the colour picture itself and the DMG compatibility mode are in [[CGB palettes]].
 - Open question: whether the shade values should be configurable (hosts convert through `to_rgba8888` or
   `to_rgb565` and can remap shades in their sink).

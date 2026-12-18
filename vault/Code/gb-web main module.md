@@ -69,6 +69,10 @@ All messages go to the one status line: ROM errors, save errors, the secure-cont
 None in the repository; checked with a headless browser script, including a ROM dropped on the page as a synthetic event
 ([[Test results]]).
 
+## Monochrome games in colour (follow-up to M11)
+
+The toolbar has a checkbox "Monochrome games in colour" (`#colorize-input`, hover text: applies to the next ROM you load; the running game is not restarted). Its state is kept in `localStorage` under `colorize-monochrome` (read at start, written on change, errors from a blocked storage are ignored; default off). Loading a ROM reads the checkbox once and keeps the value as `currentColorize`; the restore of a battery game and an imported save re-create the emulator with that value, so the running game never changes mode. A pointer click on the checkbox blurs it (like the buttons) so the game keys keep working; keyboard toggling with Space keeps the focus until a ROM load or an import releases it (`releaseControlFocus` blurs the buttons and the checkbox). Battery saves are the same in both modes.
+
 ## Known gaps
 
 - Saving on `pagehide` is best effort: the browser may end the page before the IndexedDB write finishes. Up to about

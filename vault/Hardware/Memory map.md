@@ -45,7 +45,7 @@ Part of [[Home]]. Reference for the 16-bit address space as the core models it. 
 ## Not yet modelled
 
 - Bus conflicts during OAM DMA: only OAM is blocked ([[OAM DMA]]).
-- On a CGB: a DMG compatibility mode. An OAM DMA from pages 0xE0-0xFF reads the WRAM mirror.
+- On a CGB: an OAM DMA from pages 0xE0-0xFF reads the WRAM mirror. (The DMG compatibility mode exists since the change after M11, [[CGB registers]].)
 - Boot ROM mapping: not planned ([[ADR-0007 Post-boot state instead of a boot ROM]]).
 
 ## Open questions

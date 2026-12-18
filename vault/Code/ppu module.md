@@ -5,8 +5,8 @@ updated: 2026-12-18
 
 # ppu module
 
-Part of [[Home]]; see [[gb-core overview]]. Files: `crates/gb-core/src/ppu/mod.rs` (476 lines, timing state
-machine, registers, access blocking) and `crates/gb-core/src/ppu/render.rs` (186 lines, scanline renderer). The
+Part of [[Home]]; see [[gb-core overview]]. Files: `crates/gb-core/src/ppu/mod.rs` (598 lines, timing state
+machine, registers, access blocking) and `crates/gb-core/src/ppu/render.rs` (253 lines, scanline renderer). The
 M1 and M2 `ppu.rs` stub was replaced in M3 (the code-simplifier split the module in two). Hardware:
 [[PPU timing]], [[PPU rendering]].
 
@@ -108,3 +108,10 @@ Still failing and not required: `ppu/intr_2_mode0_timing_sprites`, `ppu/lcdon_ti
 - `is_window_visible_on_line` no longer requires LCDC bit 0 on the Cgb model (on a CGB that bit only controls priority).
 - Register access: `read_cgb_register` and `write_cgb_register` serve FF68-FF6C; the data registers are blocked while `is_vram_blocked()` (mode 3).
 - `PpuEvents.hblank` is set at the dot where mode 3 ends on a visible line; the bus passes it to [[hdma module]]. `is_hblank()` reports mode 0 including the LCD-off state.
+
+## DMG compatibility mode (follow-up to M11)
+
+- Files: `ppu/compat_palettes.rs` (26 lines) holds the default compatibility palettes as data, `DEFAULT_COMPAT_PALETTES: CompatPalettes { background, object0, object1 }`, four RGB555 colours each (lightest to darkest: background white, light green, blue, black; both object palettes white, light red, dark red, black). It is the one place that chooses the palettes; a per-title table would replace this constant, no other code reads the colours.
+- `Ppu::new(mode: ColorMode)` replaces `new(cgb_mode)`. `cgb_mode` is true only for `ColorMode::Color`; the new field `compat_mode` is true for `Compatibility`. In the compatibility mode the two `ColorPalette`s start as `ColorPalette::preloaded(...)`: the defaults at the front, white after them, auto-increment on and the index after the last written byte, which is BCPS 0xC8 and OCPS 0xD0 as `boot_hwio-C` reads.
+- `render_scanline` still branches once per line on `cgb_mode`. The monochrome path now builds a `MonochromePalettes` per line: a four-entry `ShadeTable` for the background (BGP) and one for each object palette (OBP0, OBP1), each shade mapped through `DMG_SHADES` on the Dmg model or through the palette memory (background palette 0, object palette 0 or 1, the shade as colour index) in the compatibility mode. `apply_palette` is gone. The blank line (LCDC bit 0 clear) is `DMG_SHADES[0]` or colour 0 of background palette 0. Tile attributes, VRAM bank 1 and the OAM CGB bits are never read in this path; `is_window_visible_on_line` and `object_priority_by_x` keep their DMG meaning because `cgb_mode` is false.
+- Access: `write_vram_bank` changes the bank only when `cgb_mode` is set (so VBK reads 0xFE in the compatibility mode); BCPD and OCPD reads return 0xFF and writes are ignored in the compatibility mode (`is_palette_data_blocked`), and the index registers still work and auto-increment. `debug_bg_palette` and `debug_obj_palette` return the real bytes in both Color modes.

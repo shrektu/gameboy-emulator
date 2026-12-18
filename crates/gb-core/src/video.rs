@@ -10,7 +10,7 @@ const RGB565_RED_SHIFT: u32 = 11;
 const RGB565_GREEN_SHIFT: u32 = 5;
 const ALPHA_OPAQUE: u8 = 255;
 
-const fn rgb555(r: u16, g: u16, b: u16) -> Pixel {
+pub(crate) const fn rgb555(r: u16, g: u16, b: u16) -> Pixel {
     r | (g << GREEN_SHIFT) | (b << BLUE_SHIFT)
 }
 

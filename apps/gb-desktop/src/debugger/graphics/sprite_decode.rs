@@ -1,6 +1,6 @@
 use super::decode::{
     Colors, Flip, Registers, RgbaImage, SPRITE_SHORT_HEIGHT, SPRITE_TALL_HEIGHT, TILE_BYTES,
-    TILE_PIXELS, mirror, read, shade_colors, tile_color, vram,
+    TILE_PIXELS, map_shades, mirror, read, tile_color, vram,
 };
 use super::decode_cgb::{TileAttributes, palette_colors};
 use crate::debugger::VideoSnapshot;
@@ -103,12 +103,10 @@ fn sprite_pixels(sprite: &Sprite, regs: &Registers, tiles: &[u8], colors: &Color
 }
 
 pub(super) fn sprite_image(memory: &[u8], regs: &Registers, sprite: &Sprite) -> RgbaImage {
-    let palette = if sprite.uses_obp1() {
-        regs.obp1
-    } else {
-        regs.obp0
-    };
-    sprite_pixels(sprite, regs, vram(memory), &shade_colors(palette))
+    let obp1 = sprite.uses_obp1();
+    let palette = if obp1 { regs.obp1 } else { regs.obp0 };
+    let colors = map_shades(palette, &regs.shades.objects[usize::from(obp1)]);
+    sprite_pixels(sprite, regs, vram(memory), &colors)
 }
 
 pub(super) fn sprite_image_cgb(

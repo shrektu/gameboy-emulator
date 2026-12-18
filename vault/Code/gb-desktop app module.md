@@ -5,7 +5,7 @@ updated: 2026-12-17
 
 # gb-desktop app module
 
-Part of [[Home]]; see [[gb-desktop overview]]. File: `apps/gb-desktop/src/app.rs` (249 lines).
+Part of [[Home]]; see [[gb-desktop overview]]. File: `apps/gb-desktop/src/app.rs` (255 lines).
 
 ## Responsibility
 
@@ -59,3 +59,7 @@ None (the window is not tested automatically).
 - The rfd dialog blocks the UI thread while open (emulation continues on its own thread).
 - Open question: whether the picture should keep its aspect ratio when the user resizes the window by hand; it is
   drawn at the integer scale chosen in the View menu.
+
+## Monochrome games in colour (follow-up to M11)
+
+The Emulation menu has a checkbox "Monochrome games in colour" (`colorize_monochrome`, off at start, not stored between runs; the app stores no settings). Its hover text says it applies to the next ROM that is opened and the running game is not restarted. `open_rom` passes the value to `EmulatorHandle::start` ([[gb-desktop emulator module]]).

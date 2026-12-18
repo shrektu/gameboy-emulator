@@ -70,8 +70,14 @@ decoded images with a real rendered frame so the copies cannot drift. Colours co
 ## Known limitations
 
 - Registers as of the snapshot: effects changed in the middle of a frame (dmg-acid2 does this) are not visible.
-- Read only. On the Color the pictures come from the snapshot: no model of the object priority rule between layers and sprites, and no DMG compatibility palettes.
+- Read only. On the Color the pictures come from the snapshot: no model of the object priority rule between layers and sprites.
 - No model of the ten-sprites-per-line limit, and no priority between sprites or between sprites and the background.
 - The outline is drawn only for an enabled layer while the LCD is on.
 - The scroll position of the Graphics tab survives a ROM change.
 - The debugger window has a minimum size of 700 x 400 so that the side panel and a sprite entry stay reachable.
+
+## DMG compatibility mode (follow-up to M11)
+
+- `VideoSnapshot` has a private `compatibility` flag (from `GameBoy::is_compatibility_mode()`); `is_color()` is true only for the Color mode and `is_compatibility()` for the compatibility mode, so a monochrome game on the Color model takes the monochrome path: one bank, no attributes, LCDC bit 0 as on the DMG.
+- The colours come from `Registers.shades` (type `Shades`, in `decode.rs`: `background` and `objects[2]`, each four RGBA colours for shades 0 to 3): grey on the Dmg model and in the Color mode, and in the compatibility mode background palette 0 and object palettes 0 and 1 of the snapshot's palette RAMs (`compatibility_shades` in `decode_cgb.rs`). `map_shades(register, shades)` applies BGP, OBP0 or OBP1; `Registers::with_video(video)` sets `color` and `shades` (it replaces `with_color`). `tiles_image` now takes the colour table; the Tiles tab keeps Plain, BGP, OBP0 and OBP1 and maps them through the same shades. The CGB palette strip is shown in the Color mode only.
+- Test: `compatibility_mode_pictures_match_the_rendered_frame` ([[Test suites]]).

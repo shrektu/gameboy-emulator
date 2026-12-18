@@ -2,11 +2,12 @@ use gb_core::audio::NullAudio;
 use gb_core::video::{DMG_SHADES, SCREEN_HEIGHT, SCREEN_WIDTH, to_rgba8888};
 use gb_core::{GameBoy, Model};
 use gb_host::frame::RgbaVideoSink;
-use gb_host::test_rom::{RAM_SIZE_NONE, TYPE_ROM_ONLY, build_rom};
+use gb_host::test_rom::{
+    CGB_FLAG_NONE, CGB_FLAG_ONLY, RAM_SIZE_NONE, TYPE_ROM_ONLY, build_rom_with_cgb_flag,
+};
 
 use super::decode::{
-    Layer, PLAIN_PALETTE, Registers, RgbaImage, cell_info, layer_image, shade_colors, tile_info,
-    tiles_image, visible_regions,
+    Layer, Registers, RgbaImage, cell_info, layer_image, tile_info, tiles_image, visible_regions,
 };
 use super::decode_cgb::{layer_image_cgb, tiles_image_cgb};
 use super::sprite_decode::{
@@ -95,8 +96,8 @@ fn store_maps(code: &mut Vec<u8>) {
     }
 }
 
-fn finish(code: Vec<u8>) -> Vec<u8> {
-    let mut rom = build_rom(TYPE_ROM_ONLY, RAM_SIZE_NONE);
+fn finish(code: Vec<u8>, cgb_flag: u8) -> Vec<u8> {
+    let mut rom = build_rom_with_cgb_flag(TYPE_ROM_ONLY, RAM_SIZE_NONE, cgb_flag);
     let [low, high] = u16::try_from(PROGRAM).unwrap_or(0).to_le_bytes();
     rom[ENTRY..ENTRY + 3].copy_from_slice(&[JP, low, high]);
     rom[PROGRAM..PROGRAM + code.len()].copy_from_slice(&code);
@@ -124,7 +125,7 @@ fn background_rom(scene: &Scene) -> Vec<u8> {
     store(&mut code, ADDR_WY, scene.wy);
     store(&mut code, ADDR_LCDC, scene.lcdc);
     code.extend([JR, SELF_LOOP]);
-    finish(code)
+    finish(code, CGB_FLAG_NONE)
 }
 
 fn rendered(pixels: &[u8], x: usize, y: usize) -> [u8; RGBA] {
@@ -179,18 +180,21 @@ fn background_and_window_match_the_rendered_frame() {
         let (memory, pixels) = run(background_rom(&scene));
         assert!(has_variety(&pixels));
         let regs = Registers::read(&memory);
-        let background = layer_image(&memory, &regs, Layer::Background);
-        let window = layer_image(&memory, &regs, Layer::Window);
-        for y in 0..SCREEN_HEIGHT {
-            for x in 0..SCREEN_WIDTH {
-                let expected = composed((&background, &window), &regs, x, y);
-                assert_eq!(
-                    rendered(&pixels, x, y),
-                    expected,
-                    "lcdc {:#x} at {x},{y}",
-                    scene.lcdc
-                );
-            }
+        assert_layers_match(&memory, &regs, &pixels, scene.lcdc);
+    }
+}
+
+fn assert_layers_match(memory: &[u8], regs: &Registers, pixels: &[u8], lcdc: u8) {
+    let background = layer_image(memory, regs, Layer::Background);
+    let window = layer_image(memory, regs, Layer::Window);
+    for y in 0..SCREEN_HEIGHT {
+        for x in 0..SCREEN_WIDTH {
+            let expected = composed((&background, &window), regs, x, y);
+            assert_eq!(
+                rendered(pixels, x, y),
+                expected,
+                "lcdc {lcdc:#x} at {x},{y}"
+            );
         }
     }
 }
@@ -216,43 +220,68 @@ fn sprite_rom(tall: bool) -> Vec<u8> {
         SCREEN_ON | UNSIGNED_DATA | OBJECTS_ON | 0x01 | size,
     );
     code.extend([JR, SELF_LOOP]);
-    finish(code)
+    finish(code, CGB_FLAG_NONE)
+}
+
+fn assert_sprites_match(memory: &[u8], regs: &Registers, pixels: &[u8], tall: bool) {
+    let white = to_rgba8888(DMG_SHADES[0]);
+    let mut expected = vec![white; SCREEN_WIDTH * SCREEN_HEIGHT];
+    for sprite in sprites(memory).iter().take(4) {
+        let image = sprite_image(memory, regs, sprite);
+        assert_eq!(image.height, if tall { 16 } else { 8 });
+        for y in 0..image.height {
+            for x in 0..image.width {
+                let pixel = image.pixel(x, y);
+                let screen_x = usize::from(sprite.x) - 8 + x;
+                let screen_y = usize::from(sprite.y) - 16 + y;
+                if pixel[3] != 0 {
+                    expected[screen_y * SCREEN_WIDTH + screen_x] = pixel;
+                }
+            }
+        }
+    }
+    for y in 0..SCREEN_HEIGHT {
+        for x in 0..SCREEN_WIDTH {
+            assert_eq!(
+                rendered(pixels, x, y),
+                expected[y * SCREEN_WIDTH + x],
+                "tall {tall} at {x},{y}"
+            );
+        }
+    }
 }
 
 #[test]
 fn sprites_match_the_rendered_frame() {
-    let white = to_rgba8888(DMG_SHADES[0]);
     for tall in [false, true] {
         let (memory, pixels) = run(sprite_rom(tall));
         assert!(has_variety(&pixels));
         let regs = Registers::read(&memory);
-        let mut expected = vec![white; SCREEN_WIDTH * SCREEN_HEIGHT];
-        for sprite in sprites(&memory).iter().take(4) {
-            let image = sprite_image(&memory, &regs, sprite);
-            assert_eq!(image.height, if tall { 16 } else { 8 });
-            for y in 0..image.height {
-                for x in 0..image.width {
-                    let pixel = image.pixel(x, y);
-                    let screen_x = usize::from(sprite.x) - 8 + x;
-                    let screen_y = usize::from(sprite.y) - 16 + y;
-                    if pixel[3] != 0 {
-                        expected[screen_y * SCREEN_WIDTH + screen_x] = pixel;
-                    }
-                }
-            }
-        }
-        for y in 0..SCREEN_HEIGHT {
-            for x in 0..SCREEN_WIDTH {
-                assert_eq!(
-                    rendered(&pixels, x, y),
-                    expected[y * SCREEN_WIDTH + x],
-                    "tall {tall} at {x},{y}"
-                );
-            }
-        }
+        assert_sprites_match(&memory, &regs, &pixels, tall);
         assert!(sprites(&memory)[0].on_screen(&regs));
         assert_follows_lcdc(memory, &regs);
     }
+}
+
+#[test]
+fn compatibility_mode_pictures_match_the_rendered_frame() {
+    let scene = Scene {
+        lcdc: WINDOW_LCDC | UNSIGNED_DATA | MAP_WINDOW_HIGH,
+        scx: 13,
+        scy: 21,
+        wx: 47,
+        wy: 30,
+    };
+    let (snapshot, pixels) = run_color(background_rom(&scene), SETTLE_FRAMES);
+    assert!(snapshot.video.is_compatibility() && !snapshot.video.is_color());
+    let regs = Registers::read(&snapshot.memory).with_video(&snapshot.video);
+    assert!(has_variety(&pixels));
+    assert!(pixels.chunks(RGBA).any(|pixel| pixel[0] != pixel[2]));
+    assert_layers_match(&snapshot.memory, &regs, &pixels, scene.lcdc);
+
+    let (snapshot, pixels) = run_color(sprite_rom(false), SETTLE_FRAMES);
+    let regs = Registers::read(&snapshot.memory).with_video(&snapshot.video);
+    assert_sprites_match(&snapshot.memory, &regs, &pixels, false);
 }
 
 fn assert_follows_lcdc(mut memory: Vec<u8>, regs: &Registers) {
@@ -268,7 +297,7 @@ fn assert_follows_lcdc(mut memory: Vec<u8>, regs: &Registers) {
 
 fn exercise(memory: &[u8]) {
     let regs = Registers::read(memory);
-    let tiles = tiles_image(memory, 0xE4);
+    let tiles = tiles_image(memory, &regs.shades.background);
     assert_eq!((tiles.width, tiles.height), (128, 192));
     assert_eq!(tiles.pixels.len(), 128 * 192 * RGBA);
     for layer in [Layer::Background, Layer::Window] {
@@ -387,7 +416,7 @@ fn color_rom(scene: &Scene, objects: bool) -> Vec<u8> {
     }
     store(&mut code, ADDR_LCDC, scene.lcdc);
     code.extend([JR, SELF_LOOP]);
-    finish(code)
+    finish(code, CGB_FLAG_ONLY)
 }
 
 fn run_color(rom: Vec<u8>, frames: usize) -> (DebugSnapshot, Vec<u8>) {
@@ -422,7 +451,7 @@ fn color_background_and_window_match_the_rendered_frame() {
         let (snapshot, pixels) = run_color(color_rom(&scene, false), SETTLE_FRAMES);
         assert!(snapshot.video.is_color());
         assert!(has_variety(&pixels));
-        let regs = Registers::read(&snapshot.memory).with_color(true);
+        let regs = Registers::read(&snapshot.memory).with_video(&snapshot.video);
         let background = layer_image_cgb(&snapshot.video, &regs, Layer::Background);
         let window = layer_image_cgb(&snapshot.video, &regs, Layer::Window);
         for y in 0..SCREEN_HEIGHT {
@@ -451,7 +480,7 @@ fn color_sprites_match_the_rendered_frame() {
             wy: 0,
         };
         let (snapshot, pixels) = run_color(color_rom(&scene, true), SETTLE_FRAMES);
-        let regs = Registers::read(&snapshot.memory).with_color(true);
+        let regs = Registers::read(&snapshot.memory).with_video(&snapshot.video);
         let backdrop = layer_image_cgb(&snapshot.video, &regs, Layer::Background);
         let mut expected: Vec<[u8; RGBA]> = (0..SCREEN_HEIGHT * SCREEN_WIDTH)
             .map(|at| backdrop.pixel(at % SCREEN_WIDTH, at / SCREEN_WIDTH))
@@ -492,7 +521,8 @@ fn cgb_acid2_tiles_show_bank_one_and_the_stable_rows_agree() {
     let rom = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(ACID_ROM))
         .expect("run scripts/fetch-test-roms.sh");
     let (snapshot, pixels) = run_color(rom, ACID_FRAMES);
-    let tiles = tiles_image_cgb(&snapshot.video, &shade_colors(PLAIN_PALETTE));
+    let regs = Registers::read(&snapshot.memory).with_video(&snapshot.video);
+    let tiles = tiles_image_cgb(&snapshot.video, &regs.shades.background);
     assert_eq!((tiles.width, tiles.height), (256, 192));
     let bank_one_differs = (0..384).any(|index| {
         let (column, row) = ((index % 16) * 8, (index / 16) * 8);
@@ -502,7 +532,6 @@ fn cgb_acid2_tiles_show_bank_one_and_the_stable_rows_agree() {
         })
     });
     assert!(bank_one_differs);
-    let regs = Registers::read(&snapshot.memory).with_color(true);
     let background = layer_image_cgb(&snapshot.video, &regs, Layer::Background);
     let window = layer_image_cgb(&snapshot.video, &regs, Layer::Window);
     for y in ACID_STABLE_ROWS {

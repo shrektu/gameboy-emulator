@@ -385,6 +385,24 @@ fn cgb_acid2_matches_the_reference_picture() {
 }
 
 #[test]
+fn dmg_acid2_in_compatibility_mode_matches_the_reference_picture() {
+    assert_eq!(
+        color_screenshot_diffs("dmg-acid2/dmg-acid2.gb", "dmg-acid2/dmg-acid2-cgb.png"),
+        0
+    );
+}
+
+#[test]
+fn mooneye_compatibility_mode_roms_pass() {
+    for rom in ["misc/boot_hwio-C", "misc/bits/unused_hwio-C"] {
+        assert!(
+            age_rom_passes(&format!("mooneye-test-suite/{rom}.gb")),
+            "{rom}"
+        );
+    }
+}
+
+#[test]
 fn same_suite_dma_passes() {
     for rom in [
         "same-suite/dma/gbc_dma_cont.gb",

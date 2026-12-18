@@ -19,7 +19,7 @@ OCPS/OCPD (FF6A/FF6B). A colour is little-endian RGB555 (red bits 0-4, green 5-9
 - Data register: reads and writes the indexed byte. While the PPU is in mode 3 reads return 0xFF and writes are ignored; the index
   still increments after a blocked write when auto-increment is on. Reads never increment (checked by same-suite
   `ppu/blocking_bgpi_increase`).
-- After boot the background palettes are white and the object palettes are zero (hardware leaves them undefined).
+- After boot the background palettes are white and the object palettes are zero (hardware leaves them undefined). In the DMG compatibility mode they start with the default compatibility palettes instead (below).
 
 ## Tile and object attributes
 
@@ -40,4 +40,14 @@ the tile bank from bit 3; the DMG palette bit 4 is ignored. Tall objects and fli
 ## Not modelled
 
 - Mid-scanline palette, attribute and OPRI changes (the line is drawn when mode 3 ends, [[PPU rendering]]).
-- Colour correction; the DMG compatibility palettes for monochrome games on the Color model.
+- Colour correction.
+- Per-title compatibility palettes (below).
+
+## DMG compatibility mode
+
+A cartridge without the CGB flag on the Cgb model runs with the DMG picture and the Color's palette memory ([[ppu module]]). Source: Pan Docs (Power-Up Sequence, compatibility palettes), the mooneye `boot_hwio-C` and `unused_hwio-C` ROMs and dmg-acid2 with `dmg-acid2-cgb.png`.
+
+- The background and window use background palette 0 and objects use object palette 0 or 1 by OAM bit 4; BGP, OBP0 and OBP1 pick the colour of each shade (shade n is colour n of the palette). Tile attributes, VRAM bank 1 and the OAM bits 0-3 are ignored (OAM bit 7 is the DMG priority bit); priority is by X as on the DMG and LCDC bit 0 acts as on the DMG.
+- Default palettes (lightest to darkest), in RGB555 with the 8-bit value `(c << 3) | (c >> 2)` in brackets: background white (31, 31, 31), (15, 31, 6) = #7BFF31, (0, 12, 24) = #0063C6, black; both object palettes white, (31, 16, 16) = #FF8484, (18, 7, 7) = #943939, black.
+- The palette data registers are not accessible: reads return 0xFF and writes are ignored (the index registers work), so the palettes cannot change. After boot BCPS is 0xC8 and OCPS 0xD0.
+- Not modelled: the per-title palette table. A Color picks the palettes from a table keyed by the title checksum; the only public table found does not allow automated access, so every game gets the default palettes above. The choice is one constant (`DEFAULT_COMPAT_PALETTES`) so a table could replace it later.

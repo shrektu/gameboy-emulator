@@ -2,6 +2,9 @@ use std::ops::RangeInclusive;
 
 use gb_core::video::{DMG_SHADES, SCREEN_HEIGHT, SCREEN_WIDTH, to_rgba8888};
 
+use super::decode_cgb::compatibility_shades;
+use crate::debugger::VideoSnapshot;
+
 pub(super) const TILE_PIXELS: usize = 8;
 pub(super) const TILE_COUNT: usize = 384;
 pub(super) const TILES_PER_ROW: usize = 16;
@@ -9,9 +12,9 @@ pub(super) const MAP_CELLS: usize = 32;
 pub(super) const MAP_PIXELS: usize = MAP_CELLS * TILE_PIXELS;
 pub(super) const SPRITE_SHORT_HEIGHT: usize = 8;
 pub(super) const SPRITE_TALL_HEIGHT: usize = 16;
-pub(super) const PLAIN_PALETTE: u8 = 0xE4;
 pub(super) const RGBA_BYTES: usize = 4;
 pub(super) const COLORS_PER_PALETTE: usize = 4;
+pub(super) const OBJECT_PALETTES: usize = 2;
 
 pub(super) const TILE_BYTES: usize = 16;
 const TILE_ROW_BYTES: usize = 2;
@@ -46,6 +49,22 @@ const LCDC_WINDOW_ENABLE: u8 = 0x20;
 const LCDC_WINDOW_MAP: u8 = 0x40;
 
 pub(super) type Colors = [[u8; RGBA_BYTES]; COLORS_PER_PALETTE];
+
+#[derive(Clone, Copy)]
+pub(super) struct Shades {
+    pub(super) background: Colors,
+    pub(super) objects: [Colors; OBJECT_PALETTES],
+}
+
+impl Shades {
+    pub(super) fn grey() -> Self {
+        let grey = DMG_SHADES.map(to_rgba8888);
+        Self {
+            background: grey,
+            objects: [grey; OBJECT_PALETTES],
+        }
+    }
+}
 
 pub(super) struct RgbaImage {
     pub(super) width: usize,
@@ -111,6 +130,7 @@ pub(super) struct Registers {
     pub(super) wy: u8,
     pub(super) wx: u8,
     pub(super) color: bool,
+    pub(super) shades: Shades,
 }
 
 pub(super) fn read(memory: &[u8], addr: usize) -> u8 {
@@ -129,11 +149,21 @@ impl Registers {
             wy: read(memory, REG_WY),
             wx: read(memory, REG_WX),
             color: false,
+            shades: Shades::grey(),
         }
     }
 
-    pub(super) fn with_color(self, color: bool) -> Self {
-        Self { color, ..self }
+    pub(super) fn with_video(self, video: &VideoSnapshot) -> Self {
+        let shades = if video.is_compatibility() {
+            compatibility_shades(video)
+        } else {
+            Shades::grey()
+        };
+        Self {
+            color: video.is_color(),
+            shades,
+            ..self
+        }
     }
 
     fn flag(&self, bit: u8) -> bool {
@@ -247,13 +277,11 @@ fn window_region(regs: &Registers) -> Option<Region> {
     })
 }
 
-fn shade_rgba(palette: u8, color: u8) -> [u8; RGBA_BYTES] {
-    let shade = (palette >> (color * PALETTE_BITS)) & PALETTE_MASK;
-    to_rgba8888(DMG_SHADES[usize::from(shade)])
-}
-
-pub(super) fn shade_colors(palette: u8) -> Colors {
-    std::array::from_fn(|color| shade_rgba(palette, u8::try_from(color).unwrap_or(0)))
+pub(super) fn map_shades(palette: u8, shades: &Colors) -> Colors {
+    std::array::from_fn(|color| {
+        let shift = color * usize::from(PALETTE_BITS);
+        shades[usize::from((palette >> shift) & PALETTE_MASK)]
+    })
 }
 
 pub(super) fn vram(memory: &[u8]) -> &[u8] {
@@ -320,8 +348,8 @@ pub(super) fn tile_sheet(banks: &[&[u8]], colors: &Colors) -> RgbaImage {
     image
 }
 
-pub(super) fn tiles_image(memory: &[u8], palette: u8) -> RgbaImage {
-    tile_sheet(&[vram(memory)], &shade_colors(palette))
+pub(super) fn tiles_image(memory: &[u8], colors: &Colors) -> RgbaImage {
+    tile_sheet(&[vram(memory)], colors)
 }
 
 pub(super) struct TileInfo {
@@ -399,7 +427,7 @@ pub(super) fn map_image<'a>(
 
 pub(super) fn layer_image(memory: &[u8], regs: &Registers, layer: Layer) -> RgbaImage {
     let tiles = vram(memory);
-    let colors = &shade_colors(regs.bgp);
+    let colors = &map_shades(regs.bgp, &regs.shades.background);
     map_image(move |cell| {
         let cell = map_cell(tiles, regs, layer, cell);
         let tile = TileRef {

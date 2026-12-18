@@ -31,5 +31,9 @@ address reads 0xFF and ignores writes.
 
 ## Not modelled
 
-- No DMG compatibility mode and no boot-ROM-written SYS value.
+- No boot-ROM-written SYS (FF4C) value: it reads 0xFF.
+
+## DMG compatibility mode
+
+On the Cgb model with a cartridge without the CGB flag the colour-only registers are locked (what `boot_hwio-C` and `unused_hwio-C` read): KEY1 (FF4D), FF4E, RP (FF56), SVBK (FF70), FF74 and OPRI (FF6C) read 0xFF and ignore writes; HDMA1-5 read 0xFF; VBK reads 0xFE and keeps bank 0; BCPD and OCPD read 0xFF and ignore writes; BCPS reads 0xC8 and OCPS 0xD0 after boot and still accept writes; SC reads 0x7E after boot. FF72, FF73 (read 0), FF75 (0x8F) and PCM12 and PCM34 stay as in the Color mode. No speed switch, no HDMA, no WRAM or VRAM banking.
 - Post-boot values of the PPU and APU registers are the DMG ones.

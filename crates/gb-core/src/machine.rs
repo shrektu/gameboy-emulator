@@ -58,6 +58,10 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
         self.bus.model()
     }
 
+    pub fn is_compatibility_mode(&self) -> bool {
+        self.bus.is_compatibility_mode()
+    }
+
     pub fn step(&mut self) -> u32 {
         let start = self.bus.t_cycles();
         self.bus.begin_step();

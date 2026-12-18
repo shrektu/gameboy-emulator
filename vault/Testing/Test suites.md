@@ -206,6 +206,10 @@ Added in M11, PR 4, on `Model::Cgb`:
   from bank 0, and rows 7 to 39 of the `cgb-acid2` frame equal the viewer's background and window (the other rows are
   drawn with registers changed in the middle of the frame).
 
+Added in the DMG compatibility mode change, on a monochrome ROM run on `Model::Cgb`:
+
+- `compatibility_mode_pictures_match_the_rendered_frame`: the background and window scene and the sprite scene of the monochrome tests, run on the Color model; the snapshot says compatibility mode and not Color, the frame is not grey, and the decoded pictures (BGP and OBP0/OBP1 through the compatibility palettes, one bank, no attributes) equal every rendered pixel.
+
 ## Debug API tests (M9)
 
 `crates/gb-core/tests/debug_api.rs`, four tests of the debug API through the public `GameBoy` entry points
@@ -282,7 +286,7 @@ number in [[Test results]] used (a release build; the exact command is not recor
 
 All through `GameBoy`. The DMG suites (blargg, mooneye, screenshots, audio, joypad, rtc) now build their machine through `common::game_boy`, which forces `Model::Dmg`, because ROMs such as blargg `cpu_instrs` carry the CGB flag; their expectations are unchanged and they pass with and without the feature. `common::assert_blargg_passes(path, model)` is shared by `tests/blargg.rs` and `tests/cgb.rs`.
 
-- `tests/model.rs` (with and without the feature): the header exposes the CGB flag for 0x80 and 0xC0; a monochrome ROM selects Dmg; a forced Dmg overrides the flag; a CGB-flagged ROM selects Cgb with the feature and Dmg without it.
+- `tests/model.rs` (with and without the feature; the last test only with it): the header exposes the CGB flag for 0x80 and 0xC0; a monochrome ROM selects Dmg; a forced Dmg overrides the flag; a CGB-flagged ROM selects Cgb with the feature and Dmg without it.
 - `tests/cgb.rs` (only with `--features cgb`, nine tests): blargg `cpu_instrs`, `instr_timing` and `mem_timing` pass on `Model::Cgb`; the post-boot registers (the ROM has header checksum 0, so it also checks that the zero-checksum rule is off); a hand-written ROM checks that WRAM banks (including echo RAM, bank 0 selecting 1) and VRAM banks keep separate contents and that SVBK, VBK, FF75, FF4C and an HDMA register read back with the right masks; after a speed switch twice as much CPU work fits in a frame while the reported frame length stays within 32 of 70,224, DIV runs twice as fast, and switching back restores both; with an armed STOP during visible drawing all 144 lines arrive in the frame and `run_until` calls `stop` once for that STOP; a held selected button leaves KEY1 armed and the speed unchanged; the AGE `spsw-div-cgbBCE` ROM passes (see the known-gaps fix below).
 - M11 PR 2 added to `tests/cgb.rs`: `cgb_acid2_matches_the_reference_picture` (the milestone exit test: `common::ColorFrameSink` collects `to_rgba8888` pixels and `common::load_reference_rgba` decodes the reference picture; the run stops at the first matching frame, at most 600 frames), `same_suite_dma_passes` (`gbc_dma_cont`, `gdma_addr_mask`, `hdma_lcd_off`, `hdma_mode0`), `same_suite_palette_index_blocking_passes` (`ppu/blocking_bgpi_increase`) and `mealybug_hdma_during_halt_passes`, all with the Fibonacci check of `age_rom_passes`. Tried and failing: mealybug `dma/hdma_timing-C` ([[Test results]]).
 
@@ -291,3 +295,27 @@ All through `GameBoy`. The DMG suites (blargg, mooneye, screenshots, audio, joyp
 ### AGE speed-switch ROMs tried
 
 Run on `Model::Cgb` with the pass condition B, C, D, E, H, L = 3, 5, 8, 13, 21, 34 at `ld b,b` (10 s limit). Pass: `spsw-div-cgbBCE`, `spsw-tima-cgbBC`, `spsw-stop-prefetch-cgbBCE`, `spsw-ch2-lc-delay-cgbBCE` (`age_speed_switch_roms_pass`). Fail: `spsw-tima-cgbE` (the model is CGB C; the code was not bent for a revision-specific ROM) and `spsw-mode0-cgbBCE` ([[CGB speed switch]]). Each ROM keeps its result table in WRAM at 0xC000 (8 bytes per row) next to the expected table in ROM, which is how the first differing byte was found. The two ROMs in `speed-switch/caution` were not run.
+
+## DMG compatibility mode tests (follow-up to M11)
+
+In `tests/cgb.rs` (feature `cgb`), on `Model::Cgb`, with monochrome ROMs:
+
+- `dmg_acid2_in_compatibility_mode_matches_the_reference_picture`: `dmg-acid2/dmg-acid2.gb` against `dmg-acid2-cgb.png`, pixel for pixel, the first matching frame within 600. The ROM's howto says the picture uses, for compatibility mode, background `#000000 #0063C6 #7BFF31 #FFFFFF` and objects `#000000 #943939 #FF8484 #FFFFFF` (darkest to lightest), converted from the 5-bit palette values by `(c << 3) | (c >> 2)`. That is exactly `to_rgba8888` of the RGB555 palettes (green 15, 31, 6 gives 0x7B, 0xFF, 0x31; blue 0, 12, 24 gives 0x00, 0x63, 0xC6; object 31, 16, 16 gives 0xFF, 0x84, 0x84; 18, 7, 7 gives 0x94, 0x39, 0x39), so no extra colour step is needed.
+- `mooneye_compatibility_mode_roms_pass`: `misc/boot_hwio-C` and `misc/bits/unused_hwio-C`. `boot_hwio-C` fixed the power-up values (SC 0x7E, KEY1, RP, SVBK, FF74, OPRI and HDMA read 0xFF, VBK 0xFE, BCPS 0xC8, OCPS 0xD0, BCPD and OCPD 0xFF, FF72 and FF73 0, FF75 0x8F, FF76 and FF77 0); `unused_hwio-C` needed BCPD and OCPD to read 0xFF whatever is written. `misc/ppu/vblank_stat_intr-C` was tried and still fails.
+- `tests/model.rs`: `only_a_monochrome_rom_on_the_color_model_runs_in_compatibility_mode`.
+- Host tests: `colorize_option_runs_a_monochrome_rom_in_compatibility_mode` in `apps/gb-desktop/src/emulator.rs` and in `apps/gb-web/src/lib.rs` (the option selects `Model::Cgb`; without it the machine is the Dmg model).
+- Existing tests that now run in the compatibility mode: mooneye `rapid_toggle`, `boot_div-cgbABCDE` and `boot_regs-cgb` (monochrome ROMs forced on `Model::Cgb`); all three still pass. Every other test that forces `Model::Cgb` uses a ROM with the CGB flag (the real ROMs have 0x80 or 0xC0; the hand-written ROMs of `tests/cgb.rs` set 0xC0). The synthetic ROM of the debugger's Color tests got the CGB flag through `build_rom_with_cgb_flag`.
+
+### AGE `ncm` ROMs tried (model CGB C)
+
+Pass condition as above (BC, DE, HL = 3, 5, 8, 13, 21, 34 at `ld b,b`). None of the `BC` variants passes and none is in a test; the PPU timing is not bent for them. Each ROM is run through the whole 10 s budget; the final registers are BC 0x006B and DE 0x1419 (0x1406 for `stat-mode-window`), HL 0x9810:
+
+- `oam/oam-read-ncmBC`: fails; reads of OAM around the mode changes.
+- `oam/oam-write-ncmBCE`: fails; writes to OAM around the mode changes.
+- `vram/vram-read-ncmBCE`: fails; reads of VRAM around the mode changes.
+- `ly/ly-ncmBC`: fails; the LY values around the line end.
+- `stat-mode/stat-mode-ncmBC`: fails; the STAT mode bits over a line.
+- `stat-mode-window/stat-mode-window-ncmBCE`: fails; the STAT mode with the window on.
+- `stat-interrupt/stat-int-ncmBCE`: fails; the STAT interrupt dots.
+- The `E` ROMs (`oam-read-ncmE`, `stat-mode-ncmE`) fail and `ly-ncmE` passes; the model is C, so none of them counts.
+- Cause: not analysed per ROM. The compatibility mode uses the same PPU timing as the Color mode and the timing is not changed for these ROMs.

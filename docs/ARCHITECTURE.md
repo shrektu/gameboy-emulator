@@ -51,7 +51,7 @@ different target with different profiles. It depends on `gb-core` by path.
   `S: DerefMut<Target = [u8]>` holds the cartridge RAM. Desktop and browser pass `Vec<u8>`; the handheld
   passes `&'static [u8]` mapped from flash and a static RAM buffer. The core never copies a ROM.
 - `GameBoy::new(rom, ram, sample_rate)` fixes the audio sample rate at construction, clamped to `gb_core::audio::MIN_SAMPLE_RATE..=MAX_SAMPLE_RATE` (8 000–192 000 Hz).
-- `GameBoy::new` picks `Model::Cgb` when header byte 0x0143 has bit 7 set (`CartridgeHeader::supports_cgb`) and the `cgb` cargo feature is on, otherwise `Model::Dmg`. `GameBoy::with_model(rom, ram, sample_rate, model)` forces a model and `model()` returns it. The feature is off by default and no host enables it yet.
+- `GameBoy::new` picks `Model::Cgb` when header byte 0x0143 has bit 7 set (`CartridgeHeader::supports_cgb`) and the `cgb` cargo feature is on, otherwise `Model::Dmg`. `GameBoy::with_model(rom, ram, sample_rate, model)` forces a model and `model()` returns it. `is_compatibility_mode()` says whether the machine runs a cartridge without the CGB flag on the Cgb model (below). The feature is off by default; the desktop and browser hosts enable it.
 - `run_frame(&mut video, &mut audio)` emulates until the next VBlank. It hands each finished scanline to a `VideoSink`
   (`line(y, &[u16; 160])`) and batches of stereo `i16` samples to an `AudioSink` (`samples(&[[i16; 2]])`). `NullAudio`
   drops samples. The core holds no framebuffer: a host that needs one builds it in its sink, and the handheld
@@ -79,14 +79,16 @@ different target with different profiles. It depends on `gb-core` by path.
   plus one `ModelSpec` constant.
 - Model differences live in three places: `ModelSpec` (values read at construction: CPU boot registers, whether a zero
   header checksum clears the carry flags, initial DIV counter, SC value and fast clock, DMA register, and the `SoundQuirks` flag set of the APU),
-  `Model::is_cgb()` (constant false without the feature; the bus asks it before it dispatches a CGB register, and the PPU
-  is built with it as `cgb_mode`) and the array sizes `WRAM_BANKS`, `VRAM_BANKS` and `CRAM_BYTES` in `model`. `#[cfg(feature = "cgb")]` appears only on the `Cgb` variant, `CGB_SPEC`, its arm in
+  `Model::is_cgb()` (constant false without the feature; the bus asks it before it dispatches a CGB register) and
+  `Model::color_mode(header)` (the PPU is built with the resulting `ColorMode`) and the array sizes `WRAM_BANKS`, `VRAM_BANKS` and `CRAM_BYTES` in `model`. `#[cfg(feature = "cgb")]` appears only on the `Cgb` variant, `CGB_SPEC`, its arm in
   `spec()` and `CGB_CARTRIDGE_MODEL` (which has a `cfg(not)` twin set to `Dmg`); the three size constants use `cfg!(...)`.
 - RAM of `GameBoy<&[u8], &mut [u8]>` (`size_of`): 19 488 bytes without the feature (8 KiB WRAM, 8 KiB VRAM), 52 376 bytes
   with it (32 KiB WRAM in eight banks, 16 KiB VRAM in two, 128 bytes of colour palettes). A Dmg-model machine built with the
   feature still has the larger arrays.
 - The desktop and browser hosts build `gb-core` with the feature, so `GameBoy::new` starts a `.gbc` cartridge on the Cgb
-  model in colour and a DMG cartridge on the Dmg model in grey. Cargo unifies features across the workspace: a workspace
+  model in colour and a DMG cartridge on the Dmg model in grey. Both hosts have an option, off by default, that starts the
+  next monochrome cartridge on the Cgb model instead (desktop: Emulation menu, "Monochrome games in colour"; browser: a
+  checkbox kept in `localStorage`); the running game is not restarted. Cargo unifies features across the workspace: a workspace
   build always has the feature on, so the DMG-only build is checked with `-p gb-core` (CI does).
 - Colour picture (Cgb model only). The PPU keeps two 64-byte palette memories behind BCPS/BCPD (FF68/FF69) and OCPS/OCPD
   (FF6A/FF6B): index register with auto-increment, data bytes in the `Pixel` layout (RGB555, no colour correction), writes and
@@ -96,7 +98,20 @@ different target with different profiles. It depends on `gb-core` by path.
   cartridge: objects are ordered by OAM index only (1 gives the DMG order by X). An object pixel is hidden by the background
   when the background colour is not 0, LCDC bit 0 is set and the tile attribute or the OAM attribute asks for priority; with
   LCDC bit 0 clear objects are always on top and the window stays visible. The renderer stays a scanline renderer;
-  `render_scanline` takes the colour path (`render_cgb`) once per line when the model is Cgb, so the DMG loops are unchanged.
+  `render_scanline` takes the colour path (`render_cgb`) once per line when the machine is in the Color mode, so the DMG loops are unchanged.
+- DMG compatibility mode (Cgb model with a cartridge whose header 0x0143 bit 7 is clear). `Model::color_mode(header)` returns
+  `ColorMode::{Monochrome, Compatibility, Color}`; the bus fixes it at construction and builds the PPU, the CGB registers and
+  the serial port from it, so it never changes at run time. The picture is the DMG renderer with a different colour lookup:
+  once per line `render_scanline` builds three four-entry tables from BGP, OBP0 and OBP1 and from the palette memories
+  (background palette 0, object palette 0 or 1 by OAM bit 4) instead of the grey `DMG_SHADES`; tile attributes, VRAM bank 1
+  and the OAM CGB bits are not read, object priority is by X, LCDC bit 0 acts as on the DMG and blanks to colour 0 of
+  background palette 0. The palette memories start with the default compatibility palettes (`ppu/compat_palettes.rs`, one
+  constant, RGB555; background white, light green, blue, black; both object palettes white, light red, dark red, black),
+  BCPS 0xC8 and OCPS 0xD0. There is no per-title palette table. Colour-only registers are locked: KEY1, RP, SVBK and FF74
+  read 0xFF and ignore writes (no speed switch, no WRAM banking), HDMA1-5 read 0xFF, VBK reads 0xFE and keeps bank 0, BCPD
+  and OCPD read 0xFF and ignore writes (the index registers still work), OPRI reads 0xFF, SC reads like the DMG (0x7E, no fast
+  clock). FF72, FF73, FF75 and PCM12/PCM34 stay readable. Mooneye `boot_hwio-C` and `unused_hwio-C` pass; the PPU timing is the
+  same as in the Color mode, and the AGE `ncm` ROMs that check it do not pass.
 - CGB DMA (FF51-FF55, `hdma`). General-purpose DMA copies at once, HBlank DMA one 16-byte block per HBlank on lines 0-143.
   The CPU stops while a block is copied; a HBlank DMA started in HBlank or with the LCD off copies one block at once; a HBlank
   that arrives while the CPU is halted is skipped (no block). Writing FF55 with bit 7 clear during a HBlank DMA stops it and

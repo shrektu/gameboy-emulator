@@ -41,6 +41,13 @@ button,
   cursor: pointer;
 }
 
+.option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
 button:disabled {
   opacity: 0.5;
   cursor: default;

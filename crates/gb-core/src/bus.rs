@@ -8,7 +8,7 @@ use crate::dma::Dma;
 use crate::hdma::{Hdma, REG_HDMA1, REG_HDMA5};
 use crate::interrupts::{Interrupt, InterruptController};
 use crate::joypad::{Buttons, Joypad};
-use crate::model::{Model, PALETTE_RAM_BYTES, WRAM_BANKS};
+use crate::model::{ColorMode, Model, PALETTE_RAM_BYTES, WRAM_BANKS};
 use crate::ppu::Ppu;
 use crate::serial::Serial;
 use crate::timer::Timer;
@@ -71,6 +71,7 @@ pub(crate) struct SystemBus<R, S> {
     cgb: CgbRegisters,
     hdma: Hdma,
     model: Model,
+    color_mode: ColorMode,
     cpu_halted: bool,
     stall_m_cycles: u32,
     t_cycles: u64,
@@ -82,21 +83,29 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
         sample_rate: u32,
         model: Model,
     ) -> SystemBus<R, S> {
+        let color_mode = model.color_mode(cartridge.header());
         let spec = model.spec();
+        let compatibility = color_mode == ColorMode::Compatibility;
+        let serial_spec = if compatibility {
+            Model::Dmg.spec()
+        } else {
+            spec
+        };
         SystemBus {
             cartridge,
             wram: [0; WRAM_SIZE],
             hram: [0; HRAM_SIZE],
             interrupts: InterruptController::new_dmg(),
             timer: Timer::new(spec.timer_counter),
-            serial: Serial::new(spec.serial_control, spec.serial_fast_clock),
-            ppu: Ppu::new(spec.cgb_mode),
+            serial: Serial::new(serial_spec.serial_control, serial_spec.serial_fast_clock),
+            ppu: Ppu::new(color_mode),
             apu: Apu::new(sample_rate, spec.sound),
             dma: Dma::new(spec.dma_register),
             joypad: Joypad::new_dmg(),
-            cgb: CgbRegisters::default(),
+            cgb: CgbRegisters::new(compatibility),
             hdma: Hdma::new(),
             model,
+            color_mode,
             cpu_halted: false,
             stall_m_cycles: 0,
             t_cycles: 0,
@@ -113,6 +122,10 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
 
     pub(crate) fn model(&self) -> Model {
         self.model
+    }
+
+    pub(crate) fn is_compatibility_mode(&self) -> bool {
+        self.color_mode == ColorMode::Compatibility
     }
 
     pub(crate) fn debug_vram(&self, bank: u8, offset: u16) -> u8 {
@@ -316,7 +329,7 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
         }
         match address {
             REG_VBK => self.ppu.read_vram_bank(),
-            REG_HDMA1..=REG_HDMA5 => self.hdma.read(address),
+            REG_HDMA1..=REG_HDMA5 if self.color_mode == ColorMode::Color => self.hdma.read(address),
             CGB_PPU_START..=CGB_PPU_END => self.ppu.read_cgb_register(address),
             PCM_START..=PCM_END => self.apu.peek(address),
             _ => self.cgb.read(address),
@@ -329,7 +342,9 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
         }
         match address {
             REG_VBK => self.ppu.write_vram_bank(value),
-            REG_HDMA1..=REG_HDMA5 => self.hdma.write(address, value, self.ppu.is_hblank()),
+            REG_HDMA1..=REG_HDMA5 if self.color_mode == ColorMode::Color => {
+                self.hdma.write(address, value, self.ppu.is_hblank());
+            }
             CGB_PPU_START..=CGB_PPU_END => self.ppu.write_cgb_register(address, value),
             _ => self.cgb.write(address, value),
         }

@@ -21,6 +21,14 @@ pub enum Model {
     Cgb,
 }
 
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "cgb"), allow(dead_code))]
+pub(crate) enum ColorMode {
+    Monochrome,
+    Compatibility,
+    Color,
+}
+
 #[derive(Copy, Clone)]
 pub(crate) struct SoundQuirks {
     pub(crate) length_follows_power: bool,
@@ -101,5 +109,13 @@ impl Model {
 
     pub(crate) fn is_cgb(self) -> bool {
         self.spec().cgb_mode
+    }
+
+    pub(crate) fn color_mode(self, header: CartridgeHeader) -> ColorMode {
+        match (self.is_cgb(), header.supports_cgb()) {
+            (false, _) => ColorMode::Monochrome,
+            (true, false) => ColorMode::Compatibility,
+            (true, true) => ColorMode::Color,
+        }
     }
 }

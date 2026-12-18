@@ -3,7 +3,7 @@ mod pacing;
 use std::time::Duration;
 
 use gb_core::audio::{AudioSink, NullAudio};
-use gb_core::{Buttons, CartridgeHeader, GameBoy};
+use gb_core::{Buttons, CartridgeError, CartridgeHeader, GameBoy, Model};
 use gb_host::autosave::AutoSave;
 use gb_host::clock::{PauseState, restore_rtc};
 use gb_host::frame::RgbaVideoSink;
@@ -39,6 +39,19 @@ fn parse_title(rom: &[u8]) -> String {
 }
 
 type Machine = GameBoy<Vec<u8>, Vec<u8>>;
+
+fn build_machine(
+    rom: Vec<u8>,
+    ram: Vec<u8>,
+    sample_rate: u32,
+    colorize_monochrome: bool,
+) -> Result<Machine, CartridgeError> {
+    if colorize_monochrome {
+        GameBoy::with_model(rom, ram, sample_rate, Model::Cgb)
+    } else {
+        GameBoy::new(rom, ram, sample_rate)
+    }
+}
 
 #[wasm_bindgen]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -117,6 +130,7 @@ impl Emulator {
         sample_rate: u32,
         now_ms: f64,
         unix_secs: f64,
+        colorize_monochrome: bool,
     ) -> Result<Emulator, String> {
         let header = CartridgeHeader::parse(&rom).map_err(|err| format!("{err:?}"))?;
         let ram_len = header.ram_size();
@@ -136,7 +150,8 @@ impl Emulator {
             None => (vec![0; ram_len], None),
         };
 
-        let mut gb = GameBoy::new(rom, ram, sample_rate).map_err(|err| format!("{err:?}"))?;
+        let mut gb = build_machine(rom, ram, sample_rate, colorize_monochrome)
+            .map_err(|err| format!("{err:?}"))?;
         if let Some(rtc) = saved_rtc {
             restore_rtc(&mut gb, rtc, unix_to_timestamp(unix_secs));
         }
@@ -317,6 +332,7 @@ mod tests {
             SAMPLE_RATE,
             0.0,
             UNIX_START,
+            false,
         )
         .expect("create rom-only emulator");
 
@@ -349,6 +365,7 @@ mod tests {
             SAMPLE_RATE,
             0.0,
             UNIX_START,
+            false,
         )
         .expect("create rom-only emulator");
         emu.set_audio_active(true);
@@ -370,6 +387,7 @@ mod tests {
             SAMPLE_RATE,
             0.0,
             UNIX_START,
+            false,
         )
         .expect("create slow-raf emulator");
         slow_emu.set_audio_active(true);
@@ -397,6 +415,27 @@ mod tests {
     }
 
     #[test]
+    fn colorize_option_runs_a_monochrome_rom_in_compatibility_mode() {
+        let machine = |colorize| {
+            Emulator::new(
+                build_rom(TYPE_ROM_ONLY, RAM_SIZE_NONE),
+                None,
+                SAMPLE_RATE,
+                0.0,
+                UNIX_START,
+                colorize,
+            )
+            .expect("create rom-only emulator")
+            .gb
+        };
+
+        assert_eq!(machine(false).model(), Model::Dmg);
+        assert!(!machine(false).is_compatibility_mode());
+        assert_eq!(machine(true).model(), Model::Cgb);
+        assert!(machine(true).is_compatibility_mode());
+    }
+
+    #[test]
     fn mbc3_flush_save_roundtrip_advances_rtc() {
         let mut emu = Emulator::new(
             build_rom(TYPE_MBC3_TIMER_RAM_BATTERY, RAM_SIZE_8K),
@@ -404,6 +443,7 @@ mod tests {
             SAMPLE_RATE,
             0.0,
             UNIX_START,
+            false,
         )
         .expect("create mbc3 emulator");
 
@@ -414,6 +454,7 @@ mod tests {
             SAMPLE_RATE,
             0.0,
             UNIX_START + UNIX_ADVANCE,
+            false,
         )
         .expect("restore mbc3 emulator");
 

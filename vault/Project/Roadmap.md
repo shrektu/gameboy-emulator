@@ -5,7 +5,7 @@ updated: 2026-12-18
 
 # Roadmap
 
-Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2026-12-18 (M0 to M3 and M5 to M9 merged, M4 deferred, M11 complete: PR 1 to PR 4 of 4 merged; a known-gaps fix is in progress).
+Part of [[Home]]. Source of milestones and criteria: `README.md`. Status as of 2026-12-18 (M0 to M3 and M5 to M9 merged, M4 deferred, M11 complete: PR 1 to PR 4 of 4 merged; the known-gaps fix merged as PR #16; the DMG compatibility mode is in progress).
 
 ## Milestones
 
@@ -175,7 +175,9 @@ Four pull requests ([[Changelog]]); all behind the `cgb` cargo feature, which ho
 3. Merged as PR #14 (merge `152a05f`): the CGB sound differences: length counters cleared on power off and NRx1 writes ignored while off, wave RAM readable and writable at any time while channel 3 plays, no wave RAM corruption on a retrigger, and PCM12 and PCM34 ([[APU]], [[apu module]]). blargg `cgb_sound` 01-12 pass ([[Test results]]).
 4. Merged as PR #15 (merge `fd7065a`): debugger support for the CGB state: a read-only debug API for the VRAM banks and the palette RAMs, and a Graphics tab that shows both banks, the CGB palettes and the tile attributes ([[gb-desktop debugger graphics module]]).
 
-Open gaps after M11: no DMG compatibility mode for monochrome games on the Color model; no colour correction; mid-scanline palette and attribute changes are not seen; a CGB DMA byte written during mode 3 is dropped; `hdma_timing-C` fails; two of the six AGE speed-switch ROMs fail (`spsw-tima-cgbE` by design, the model is CGB C, and `spsw-mode0`, see [[CGB speed switch]]); Color power-up values that depend on the compatibility mode (`boot_hwio-C`, `unused_hwio-C`, `vblank_stat_intr-C`) fail; the debugger shows one moment of the registers, not mid-frame effects ([[Test results]], [[Changelog]]).
+Known-gaps fix after PR 4: merged as PR #16 (merge `aa97056`). The DMG compatibility mode (a monochrome game on the Color model, an option in both hosts) is on `feature/cgb-compatibility-mode`.
+
+Open gaps after M11: no per-title compatibility palettes for monochrome games on the Color model (every game gets the default palettes; the only public table found does not allow automated access); no colour correction; mid-scanline palette and attribute changes are not seen; a CGB DMA byte written during mode 3 is dropped; `hdma_timing-C` fails; two of the six AGE speed-switch ROMs fail (`spsw-tima-cgbE` by design, the model is CGB C, and `spsw-mode0`, see [[CGB speed switch]]); `vblank_stat_intr-C` and the AGE `ncm` ROMs of the C model fail; the debugger shows one moment of the registers, not mid-frame effects ([[Test results]], [[Changelog]]).
 
 ## Dependency graph
 

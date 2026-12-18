@@ -60,3 +60,16 @@ fn cgb_flagged_rom_selects_cgb_with_the_feature() {
 fn cgb_flagged_rom_selects_dmg_without_the_feature() {
     assert_eq!(model_of_new(CGB_COMPATIBLE), Model::Dmg);
 }
+
+#[cfg(feature = "cgb")]
+#[test]
+fn only_a_monochrome_rom_on_the_color_model_runs_in_compatibility_mode() {
+    let runs_compatible = |flag, model| {
+        common::game_boy_with_model(rom_with_cgb_flag(flag), model).is_compatibility_mode()
+    };
+
+    assert!(runs_compatible(0x00, Model::Cgb));
+    assert!(!runs_compatible(CGB_COMPATIBLE, Model::Cgb));
+    assert!(!runs_compatible(CGB_ONLY, Model::Cgb));
+    assert!(!runs_compatible(0x00, Model::Dmg));
+}

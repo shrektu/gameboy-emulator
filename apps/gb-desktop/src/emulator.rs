@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
 use eframe::egui;
-use gb_core::{Buttons, CartridgeError, CartridgeHeader, GameBoy};
+use gb_core::{Buttons, CartridgeError, CartridgeHeader, GameBoy, Model};
 use gb_host::clock::restore_rtc;
 use gb_host::frame::FRAME_BYTE_LEN;
 
@@ -31,6 +31,19 @@ impl std::fmt::Display for StartError {
     }
 }
 
+fn build_machine(
+    rom: Vec<u8>,
+    ram: Vec<u8>,
+    sample_rate: u32,
+    colorize_monochrome: bool,
+) -> Result<GameBoy<Vec<u8>, Vec<u8>>, CartridgeError> {
+    if colorize_monochrome {
+        GameBoy::with_model(rom, ram, sample_rate, Model::Cgb)
+    } else {
+        GameBoy::new(rom, ram, sample_rate)
+    }
+}
+
 pub struct EmulatorHandle {
     tx: Sender<Command>,
     frame: Arc<Mutex<Vec<u8>>>,
@@ -42,7 +55,11 @@ pub struct EmulatorHandle {
 }
 
 impl EmulatorHandle {
-    pub fn start(rom_path: &Path, ctx: Option<egui::Context>) -> Result<Self, StartError> {
+    pub fn start(
+        rom_path: &Path,
+        ctx: Option<egui::Context>,
+        colorize_monochrome: bool,
+    ) -> Result<Self, StartError> {
         let rom = std::fs::read(rom_path).map_err(StartError::Io)?;
         let header = CartridgeHeader::parse(&rom).map_err(StartError::Cartridge)?;
         let ram_size = header.ram_size();
@@ -76,7 +93,8 @@ impl EmulatorHandle {
                 (None, None, DEFAULT_SAMPLE_RATE)
             }
         };
-        let mut gb = GameBoy::new(rom, ram, sample_rate).map_err(StartError::Cartridge)?;
+        let mut gb = build_machine(rom, ram, sample_rate, colorize_monochrome)
+            .map_err(StartError::Cartridge)?;
         if let Some(rtc) = loaded_rtc {
             restore_rtc(&mut gb, rtc, battery::unix_timestamp_now());
         }
@@ -237,7 +255,7 @@ mod tests {
         let rom_path = dir.join("test.gb");
         std::fs::write(&rom_path, build_battery_rom(TYPE_MBC1_RAM_BATTERY)).expect("write rom");
 
-        let mut handle = EmulatorHandle::start(&rom_path, None).expect("start emulator");
+        let mut handle = EmulatorHandle::start(&rom_path, None, false).expect("start emulator");
         wait_for_first_frame(&handle);
         handle.stop();
 
@@ -247,6 +265,24 @@ mod tests {
         assert_eq!(sav[1], SECOND_RAM_BYTE);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn colorize_option_runs_a_monochrome_rom_in_compatibility_mode() {
+        let machine = |colorize| {
+            build_machine(
+                build_battery_rom(TYPE_MBC1_RAM_BATTERY),
+                vec![0; RAM_LEN],
+                DEFAULT_SAMPLE_RATE,
+                colorize,
+            )
+            .expect("build machine")
+        };
+
+        assert_eq!(machine(false).model(), Model::Dmg);
+        assert!(!machine(false).is_compatibility_mode());
+        assert_eq!(machine(true).model(), Model::Cgb);
+        assert!(machine(true).is_compatibility_mode());
     }
 
     fn rtc_total_seconds(rtc: RtcState) -> u64 {
@@ -280,7 +316,7 @@ mod tests {
         battery::store_with_rtc(&sav_path, &vec![0u8; RAM_LEN], Some(INITIAL_RTC), past_ts)
             .expect("write initial rtc save");
 
-        let mut handle = EmulatorHandle::start(&rom_path, None).expect("start emulator");
+        let mut handle = EmulatorHandle::start(&rom_path, None, false).expect("start emulator");
         wait_for_first_frame(&handle);
         handle.stop();
 
