@@ -1,6 +1,6 @@
 ---
 tags: [code, joypad, input]
-updated: 2026-12-15
+updated: 2026-12-17
 ---
 
 # joypad module
@@ -37,3 +37,7 @@ test with a valid header checksum and report through the serial port.
 ## Known gaps
 
 - No STOP wake-up, no filtering of impossible combinations.
+
+## M11, PR 1
+
+`has_selected_held_button()` is true when a pressed button is selected in P1 (one of P10 to P13 reads low). The bus uses it to refuse an armed speed switch on STOP ([[bus module]]).

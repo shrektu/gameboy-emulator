@@ -20,6 +20,7 @@ pub(crate) trait Bus {
     fn read(&mut self, address: u16) -> u8;
     fn write(&mut self, address: u16, value: u8);
     fn idle(&mut self);
+    fn switch_speed(&mut self) -> bool { false }
     fn pending_interrupts(&self) -> u8;
     fn acknowledge_interrupt(&mut self, mask: u8);
 }
@@ -31,7 +32,7 @@ Each `read`, `write` and `idle` is one M-cycle; the implementer advances the clo
 ## Types
 
 - `Cpu { registers: Registers, ime: bool, state: CpuState, ime_delay: u8, halt_bug: bool }` with
-  `Cpu::new_dmg()` (post-boot registers, PC 0x0100, SP 0xFFFE, IME off).
+  `Cpu::new(&ModelSpec)` (post-boot AF, BC, DE and HL from the model data, PC 0x0100, SP 0xFFFE, IME off; [[model module]]).
 - `CpuState { Running, Halted, Locked }`.
 - `Registers { a, f: Flags, b, c, d, e, h, l, sp, pc }` with pair accessors `af`, `bc`, `de`, `hl` and setters
   (`registers.rs`). `Flags` is a `bitflags` type: `ZERO` 0x80, `SUBTRACT` 0x40, `HALF_CARRY` 0x20, `CARRY` 0x10.
@@ -85,7 +86,7 @@ stack ops, the `0x40-0x7F` load block, the `0x80-0xBF` ALU block, immediate ALU 
 Special cases:
 
 - `0x76` HALT: sets `halt_bug` when IME is off and an interrupt is pending, else enters `Halted`.
-- `0x10` STOP: reads and discards one byte, enters `Halted`.
+- `0x10` STOP: reads and discards one byte, then asks `bus.switch_speed()`. When the bus performs a CGB speed switch the CPU stays running (the bus stalls it); otherwise it enters `Halted`.
 - `0xFB` EI sets `ime_delay = 2` only when IME is off and no delay is pending; `0xF3` DI clears IME and the
   delay; `0xD9` RETI does `ret` and sets IME at once.
 - Eleven illegal opcodes set `Locked`.
@@ -115,9 +116,13 @@ write back.
 
 ## Known gaps
 
-- STOP behaves as HALT and does not reset DIV; real STOP comes with the CGB speed switch (M11). The
+- STOP without an armed speed switch behaves as HALT and does not reset DIV; with one it switches speed on a CGB (M11, PR 1). STOP with a held selected button and a pending interrupt is not modelled. The
   SingleStepTests files for STOP and HALT are skipped.
 - The SingleStepTests vector bus reports no pending interrupts, so dispatch is covered only by the mooneye
   interrupt ROMs (`ie_push`, `intr_timing`, `rapid_di_ei`, `ei_sequence` and others in `tests/mooneye.rs`) and
   blargg `cpu_instrs/02-interrupts`.
 - The vector test prints at most 20 failure messages.
+
+## M11, PR 1
+
+The `Bus` trait gained `switch_speed`, with a default that returns false so the vector-test bus is unchanged. The `new_dmg` constants moved into `ModelSpec`; only SP and PC stay in `cpu/mod.rs`.

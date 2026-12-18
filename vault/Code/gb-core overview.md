@@ -37,7 +37,12 @@ graph TD
     video[video]
     apu[apu]
     audio[audio]
+    model[model]
+    cgbm[cgb]
     lib --> machine
+    bus --> model
+    bus --> cgbm
+    cpu --> model
     lib --> cartridge
     machine --> cpu
     machine --> bus
@@ -82,7 +87,8 @@ module with only types and conversions; `ppu` imports it for `Pixel` and the sha
 | Item | Kind | Defined in |
 | --- | --- | --- |
 | `GameBoy<R, S>` | struct | `machine.rs` ([[machine module]]) |
-| `CartridgeHeader` | struct, `parse(&[u8])`, `ram_size()`, `has_battery()`, `has_rtc()` | `cartridge/header.rs` (module is private, type re-exported) |
+| `Model` | enum `Dmg` and, with the `cgb` feature, `Cgb`; `GameBoy::with_model`, `model()` | `model.rs` ([[model module]]) |
+| `CartridgeHeader` | struct, `parse(&[u8])`, `ram_size()`, `has_battery()`, `has_rtc()`, `supports_cgb()` | `cartridge/header.rs` (module is private, type re-exported) |
 | `CartridgeError` | enum, implements `Display` | `cartridge/mod.rs` ([[cartridge module]]) |
 | `RtcState`, `RTC_REGISTER_COUNT`, `GameBoy::rtc`, `set_rtc`, `advance_rtc` | the MBC3 clock state and its host API | `cartridge/rtc.rs`, `machine.rs` ([[RTC]]) |
 | `Buttons` | bitflags, the pressed set passed to `GameBoy::set_buttons` | `joypad.rs` ([[joypad module]]) |
@@ -100,19 +106,21 @@ constructing `GameBoy` (`tests/common/mod.rs` does exactly that).
 | Path | Lines | Note |
 | --- | --- | --- |
 | `src/lib.rs` | 19 | module list and re-exports |
-| `src/machine.rs` | 105 | [[machine module]] |
-| `src/bus.rs` | 241 | [[bus module]] |
-| `src/cpu/mod.rs`, `registers.rs`, `alu.rs`, `cb.rs`, `instructions.rs`, `tests.rs` | 199, 67, 244, 29, 298, 214 | [[cpu module]] |
-| `src/cartridge/mod.rs`, `header.rs`, `banking.rs`, `rom_only.rs`, `mbc1.rs`, `mbc2.rs`, `mbc3.rs`, `mbc5.rs`, `rtc.rs` | 192, 215, 88, 22, 83, 64, 113, 74, 267 | [[cartridge module]] |
-| `src/timer.rs` | 134 | [[timer module]] |
-| `src/serial.rs` | 64 | [[serial module]] |
-| `src/ppu/mod.rs`, `src/ppu/render.rs` | 476, 186 | [[ppu module]] |
+| `src/machine.rs` | 179 | [[machine module]] |
+| `src/bus.rs` | 369 |
+| `src/model.rs` | 78 | [[model module]] |
+| `src/cgb.rs` | 96 | [[cgb module]] | [[bus module]] |
+| `src/cpu/mod.rs`, `registers.rs`, `alu.rs`, `cb.rs`, `instructions.rs`, `tests.rs` | 214, 67, 244, 29, 298, 214 | [[cpu module]] |
+| `src/cartridge/mod.rs`, `header.rs`, `banking.rs`, `rom_only.rs`, `mbc1.rs`, `mbc2.rs`, `mbc3.rs`, `mbc5.rs`, `rtc.rs` | 192, 223, 88, 22, 83, 64, 113, 74, 267 | [[cartridge module]] |
+| `src/timer.rs` | 140 | [[timer module]] |
+| `src/serial.rs` | 84 | [[serial module]] |
+| `src/ppu/mod.rs`, `src/ppu/render.rs` | 502, 186 | [[ppu module]] |
 | `src/apu/mod.rs`, `square.rs`, `wave.rs`, `noise.rs`, `envelope.rs`, `length.rs`, `mixer.rs` | 302, 291, 248, 174, 113, 88, 103 | [[apu module]] |
 | `src/audio.rs` | 12 | [[audio module]] |
 | `src/video.rs` | 51 | [[video module]] |
 | `src/interrupts.rs` | 60 | [[interrupts module]] |
-| `src/dma.rs` | 50 | [[dma module]] |
-| `src/joypad.rs` | 69 | [[joypad module]] |
+| `src/dma.rs` | 49 | [[dma module]] |
+| `src/joypad.rs` | 73 | [[joypad module]] |
 | `tests/blargg.rs`, `tests/mooneye.rs`, `tests/joypad.rs`, `tests/screenshots.rs`, `tests/audio.rs`, `tests/common/mod.rs` | 196 (blargg), 103, 82, 60, 137, (common not re-measured) | [[Test suites]] |
 
 Line counts are as of the M6 work (uncommitted); they are a size hint, not a contract.
@@ -120,7 +128,7 @@ Line counts are as of the M6 work (uncommitted); they are a size hint, not a con
 ## Planned pieces not yet present
 
 All modules of the architecture table exist since M6 and the MBC2, MBC3 and MBC5 mappers since M7. Still missing:
-the CGB pieces (M11) and special mappers (MBC6, MBC7, HuC). See [[ADR-0005 No framebuffer in the core]]
+the CGB colour PPU, HDMA, palettes and APU differences (M11, PR 2 and 3) and special mappers (MBC6, MBC7, HuC). See [[ADR-0005 No framebuffer in the core]]
 and [[Roadmap]].
 
 ## Conventions
@@ -128,5 +136,5 @@ and [[Roadmap]].
 - No comments and no doc comments in code. Register addresses, bit masks and timing constants are named
   constants; register layouts are `bitflags` types or enums.
 - A new mapper is one module in `cartridge` and one enum variant. A new host is one crate. A new console model
-  is one `Model` variant and one cargo feature.
+  is one `Model` variant and one `ModelSpec` constant ([[ADR-0013 Console model as runtime data behind a cargo feature]]).
 - Items are `pub(crate)` unless the host needs them.

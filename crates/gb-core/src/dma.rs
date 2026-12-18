@@ -1,4 +1,3 @@
-const DMA_BOOT_VALUE: u8 = 0xFF;
 const DMA_LENGTH: u8 = 160;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -10,9 +9,9 @@ pub(crate) struct Dma {
 }
 
 impl Dma {
-    pub(crate) fn new() -> Dma {
+    pub(crate) fn new(register: u8) -> Dma {
         Dma {
-            register: DMA_BOOT_VALUE,
+            register,
             requested: None,
             starting: None,
             active: None,

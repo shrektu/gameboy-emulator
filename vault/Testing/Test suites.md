@@ -249,6 +249,9 @@ cargo test -p gb-core --test joypad
 cargo test -p gb-core --test screenshots
 cargo test -p gb-core --test audio
 cargo test -p gb-core --test rtc
+cargo test -p gb-core --test model
+cargo test -p gb-core --features cgb --test cgb
+cargo test --workspace --features gb-core/cgb
 cargo test -p gb-desktop
 cargo test -p gb-host -p gb-web
 cargo test -p gb-core sm83_single_step_tests
@@ -256,3 +259,14 @@ cargo test -p gb-core sm83_single_step_tests
 
 The dev profile uses `opt-level = 1` (`Cargo.toml`). A release run (`cargo test --release`) is what the speed
 number in [[Test results]] used (a release build; the exact command is not recorded).
+
+## Console model tests (M11, PR 1)
+
+All through `GameBoy`. The DMG suites (blargg, mooneye, screenshots, audio, joypad, rtc) now build their machine through `common::game_boy`, which forces `Model::Dmg`, because ROMs such as blargg `cpu_instrs` carry the CGB flag; their expectations are unchanged and they pass with and without the feature. `common::assert_blargg_passes(path, model)` is shared by `tests/blargg.rs` and `tests/cgb.rs`.
+
+- `tests/model.rs` (with and without the feature): the header exposes the CGB flag for 0x80 and 0xC0; a monochrome ROM selects Dmg; a forced Dmg overrides the flag; a CGB-flagged ROM selects Cgb with the feature and Dmg without it.
+- `tests/cgb.rs` (only with `--features cgb`, nine tests): blargg `cpu_instrs`, `instr_timing` and `mem_timing` pass on `Model::Cgb`; the post-boot registers (the ROM has header checksum 0, so it also checks that the zero-checksum rule is off); a hand-written ROM checks that WRAM banks (including echo RAM, bank 0 selecting 1) and VRAM banks keep separate contents and that SVBK, VBK, FF75, FF4C and an HDMA register read back with the right masks; after a speed switch twice as much CPU work fits in a frame while the reported frame length stays within 32 of 70,224, DIV runs twice as fast, and switching back restores both; with an armed STOP during visible drawing all 144 lines arrive in the frame and `run_until` calls `stop` once for that STOP; a held selected button leaves KEY1 armed and the speed unchanged; the AGE `spsw-div-cgbBCE` ROM passes.
+
+### AGE speed-switch ROMs tried
+
+Run on `Model::Cgb` with the pass condition B, C, D, E, H, L = 3, 5, 8, 13, 21, 34 at `ld b,b` (10 s limit). Pass: `spsw-div-cgbBCE`. Fail: `spsw-ch2-lc-delay-cgbBCE`, `spsw-mode0-cgbBCE`, `spsw-stop-prefetch-cgbBCE`, `spsw-tima-cgbBC`, `spsw-tima-cgbE`. The failures were not investigated; the code was not bent for a revision-specific ROM. The two ROMs in `speed-switch/caution` were not run.

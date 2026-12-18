@@ -1,6 +1,6 @@
 ---
 tags: [hardware, serial]
-updated: 2026-12-14
+updated: 2026-12-17
 ---
 
 # Serial port
@@ -12,7 +12,7 @@ Part of [[Home]]. Reference for SB and SC as modelled. Code: [[serial module]] (
 | Address | Name | Behaviour in the core |
 | --- | --- | --- |
 | 0xFF01 | SB | Serial data; reads and writes store directly |
-| 0xFF02 | SC | Bit 7 transfer start, bit 0 internal clock; reads with unused bits 1-6 set (`| 0x7E`) |
+| 0xFF02 | SC | Bit 7 transfer start, bit 0 internal clock; reads with unused bits 1-6 set (`| 0x7E`); on the CGB model bit 1 is the fast clock and reads as written (`| 0x7C`), initial value 0x03 |
 
 ## Transfer as modelled
 
@@ -40,3 +40,7 @@ blargg ROMs write each character to SB and then 0x81 to SC. The test harness col
 - A transfer started while another is counting restarts the countdown and replaces the output byte.
 - The output byte is captured when the transfer starts, not when it ends. Open question: whether any test ROM
   relies on the difference.
+
+## M11, PR 1
+
+On the CGB model a transfer with SC bit 1 set counts 128 cycles instead of 4,096. The countdown runs on the CPU clock: twice as fast in real time in double speed, and stopped during a speed-switch stall ([[CGB speed switch]]).

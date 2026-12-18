@@ -6,6 +6,7 @@ pub(crate) mod registers;
 mod tests;
 
 use crate::debug::{CpuMode, CpuSnapshot};
+use crate::model::ModelSpec;
 use registers::{Flags, Registers};
 
 const INTERRUPT_VECTOR_BASE: u16 = 0x0040;
@@ -15,21 +16,16 @@ const CANCELLED_DISPATCH_VECTOR: u16 = 0x0000;
 const FIELD_MASK: u8 = 0x07;
 const MIDDLE_FIELD_SHIFT: u8 = 3;
 
-const DMG_A: u8 = 0x01;
-const DMG_F: u8 = 0xB0;
-const DMG_B: u8 = 0x00;
-const DMG_C: u8 = 0x13;
-const DMG_D: u8 = 0x00;
-const DMG_E: u8 = 0xD8;
-const DMG_H: u8 = 0x01;
-const DMG_L: u8 = 0x4D;
-const DMG_SP: u16 = 0xFFFE;
-const DMG_PC: u16 = 0x0100;
+const BOOT_SP: u16 = 0xFFFE;
+const BOOT_PC: u16 = 0x0100;
 
 pub(crate) trait Bus {
     fn read(&mut self, address: u16) -> u8;
     fn write(&mut self, address: u16, value: u8);
     fn idle(&mut self);
+    fn switch_speed(&mut self) -> bool {
+        false
+    }
     fn pending_interrupts(&self) -> u8;
     fn acknowledge_interrupt(&mut self, mask: u8);
 }
@@ -51,19 +47,23 @@ pub(crate) struct Cpu {
 }
 
 impl Cpu {
-    pub(crate) fn new_dmg() -> Cpu {
+    pub(crate) fn new(spec: &ModelSpec) -> Cpu {
+        let [a, f] = spec.boot_af.to_be_bytes();
+        let [b, c] = spec.boot_bc.to_be_bytes();
+        let [d, e] = spec.boot_de.to_be_bytes();
+        let [h, l] = spec.boot_hl.to_be_bytes();
         Cpu {
             registers: Registers {
-                a: DMG_A,
-                f: Flags::from_bits_truncate(DMG_F),
-                b: DMG_B,
-                c: DMG_C,
-                d: DMG_D,
-                e: DMG_E,
-                h: DMG_H,
-                l: DMG_L,
-                sp: DMG_SP,
-                pc: DMG_PC,
+                a,
+                f: Flags::from_bits_truncate(f),
+                b,
+                c,
+                d,
+                e,
+                h,
+                l,
+                sp: BOOT_SP,
+                pc: BOOT_PC,
             },
             ime: false,
             state: CpuState::Running,

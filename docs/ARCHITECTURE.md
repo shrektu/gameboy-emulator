@@ -40,6 +40,8 @@ different target with different profiles. It depends on `gb-core` by path.
 | `timer` | DIV and TIMA with the falling-edge behaviour of the hardware |
 | `joypad`, `serial` | P1 register and button state; serial port |
 | `interrupts` | IF and IE |
+| `model` | `Model` (`Dmg`, and `Cgb` behind the `cgb` feature) and `ModelSpec`, the per-model data: boot register values, initial timer counter, serial control and fast clock, DMA register |
+| `cgb` | CGB-only registers: KEY1 and the speed state, SVBK, RP and the plain registers FF72 to FF75 |
 | `dma` | OAM DMA transfer: start delay, one byte per M-cycle, OAM blocked while active |
 | `video` | pixel type (`u16`, RGB555), DMG palettes, conversions to RGBA8888 and RGB565 |
 
@@ -49,6 +51,7 @@ different target with different profiles. It depends on `gb-core` by path.
   `S: DerefMut<Target = [u8]>` holds the cartridge RAM. Desktop and browser pass `Vec<u8>`; the handheld
   passes `&'static [u8]` mapped from flash and a static RAM buffer. The core never copies a ROM.
 - `GameBoy::new(rom, ram, sample_rate)` fixes the audio sample rate at construction, clamped to `gb_core::audio::MIN_SAMPLE_RATE..=MAX_SAMPLE_RATE` (8 000–192 000 Hz).
+- `GameBoy::new` picks `Model::Cgb` when header byte 0x0143 has bit 7 set (`CartridgeHeader::supports_cgb`) and the `cgb` cargo feature is on, otherwise `Model::Dmg`. `GameBoy::with_model(rom, ram, sample_rate, model)` forces a model and `model()` returns it. The feature is off by default and no host enables it yet.
 - `run_frame(&mut video, &mut audio)` emulates until the next VBlank. It hands each finished scanline to a `VideoSink`
   (`line(y, &[u16; 160])`) and batches of stereo `i16` samples to an `AudioSink` (`samples(&[[i16; 2]])`). `NullAudio`
   drops samples. The core holds no framebuffer: a host that needs one builds it in its sink, and the handheld
@@ -69,10 +72,37 @@ different target with different profiles. It depends on `gb-core` by path.
   the LCD is off, so stopping does not change emulation.
 - Cartridge clock: `rtc() -> Option<RtcState>`, `set_rtc(RtcState)` and `advance_rtc(seconds)`; `RtcState` holds the current and latched registers and the sub-second counter (`registers` / `from_registers` convert to the five RTC registers). The clock runs on emulated time: the bus ticks the cartridge every M-cycle and the RTC counts 32 768 Hz (one step per 128 T-cycles). Wall-clock time that passes while the emulator is not running (closed, paused) is the host's job via `advance_rtc`; the core never reads a clock.
 
+### Console models
+
+- The `cgb` cargo feature (off by default) compiles the Game Boy Color machine base in. Without it the core has the
+  memory size, speed and behaviour of the DMG-only core. `Model` is runtime data: a new console is one `Model` variant
+  plus one `ModelSpec` constant.
+- Model differences live in three places: `ModelSpec` (values read at construction: CPU boot registers, whether a zero
+  header checksum clears the carry flags, initial DIV counter, SC value and fast clock, DMA register),
+  `Model::is_cgb()` (constant false without the feature; the bus asks it before it dispatches a CGB register) and the
+  array sizes `WRAM_BANKS` and `VRAM_BANKS` in `model`. `#[cfg(feature = "cgb")]` appears only on the `Cgb` variant, `CGB_SPEC`, its arm in
+  `spec()` and `CGB_CARTRIDGE_MODEL` (which has a `cfg(not)` twin set to `Dmg`); the two size constants use `cfg!(...)`.
+- RAM of `GameBoy<&[u8], &mut [u8]>` (`size_of`): 19 472 bytes without the feature (8 KiB WRAM, 8 KiB VRAM), 52 240 bytes
+  with it (32 KiB WRAM in eight banks, 16 KiB VRAM in two). A Dmg-model machine built with the feature still has the larger
+  arrays.
+- On a CGB the renderer still reads VRAM bank 0 only; the HDMA, palette, OPRI and PCM registers stay open bus until later
+  pull requests.
+
 ### Timing
 
 - The unit of time is the T-cycle (4.194304 MHz). The CPU works in M-cycles: every `read`, `write` and
-  `idle` of the `Bus` is one M-cycle and advances the timer, the PPU and the serial port by 4 T-cycles.
+  `idle` of the `Bus` is one M-cycle. In normal speed it advances the timer, the PPU, the serial port and the cartridge
+  by 4 T-cycles.
+- CGB double speed (KEY1 armed, then STOP): the CPU, the timer (DIV), the serial port and OAM DMA run on the CPU clock,
+  which doubles. The PPU, the APU, the cartridge clock and the cycle count returned by `step` and `run_frame` stay on the
+  fixed 4.194304 MHz clock, so a double-speed M-cycle advances them by 2 units, and a frame is still 70 224 units, also
+  with the LCD off. The frame sequencer follows DIV bit 13 instead of bit 12, which keeps it at 512 Hz.
+- A stall is time in which the CPU does nothing but the rest of the machine runs. The bus keeps the remaining stalled
+  M-cycles; `GameBoy::step` runs one stalled M-cycle per call instead of a CPU step while a stall is pending, so
+  `run_frame` delivers lines, audio and the frame end as usual. `run_until` calls `stop` only when no stall is pending,
+  that is after the step that ends the stall, because the CPU state does not change during it. The speed switch uses it
+  (8 200 units); in it the timer, the serial port and OAM DMA stand still while the PPU, the APU and the cartridge clock
+  go on. HDMA is meant to use the same mechanism.
 - The PPU keeps mode timing, LY and STAT interrupts exact to the dot, and draws a whole scanline at once
   when mode 3 ends. A pixel-FIFO renderer can later replace the scanline renderer inside `ppu` without
   touching any other module.
@@ -108,9 +138,9 @@ and does no I/O and reads no clock: every function that needs the time takes it 
   input mapping and storage.
 - `gb-core` depends on no crate of this repository. Its only external dependency is `bitflags`; every
   further one needs a reason written in the pull request.
-- Inside `gb-core`: `cpu` imports nothing but its own `Bus` trait and the snapshot types of the `debug` module. The peripherals (`cartridge`, `ppu`,
+- Inside `gb-core`: `cpu` imports nothing but its own `Bus` trait, the snapshot types of the `debug` module and `ModelSpec` (for the boot registers). The peripherals (`cartridge`, `ppu`,
   `apu`, `timer`, `joypad`, `serial`, `dma`) do not import each other; `bus` wires them and carries interrupt
-  requests between them. Only `GameBoy` (from `machine`), the input type `Buttons`, the cartridge header
+  requests between them. Only `GameBoy` (from `machine`), `Model`, the input type `Buttons`, the cartridge header
   types `CartridgeHeader` and `CartridgeError`, the clock state `RtcState` (with `RTC_REGISTER_COUNT`), the debug types
   `CpuMode`, `CpuSnapshot` and `RunOutcome`, the `audio` module (`AudioSink`, `NullAudio`, the sample-rate limits) and
   the `video` module (pixel type, screen size, DMG shades, conversions, `VideoSink`) are public.

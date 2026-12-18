@@ -7,6 +7,8 @@ const HEADER_CHECKSUM_ADDR: usize = 0x014D;
 const CARTRIDGE_TYPE_ADDR: usize = 0x0147;
 const ROM_SIZE_ADDR: usize = 0x0148;
 const RAM_SIZE_ADDR: usize = 0x0149;
+const CGB_FLAG_ADDR: usize = 0x0143;
+const CGB_FLAG_BIT: u8 = 0x80;
 
 const MAX_ROM_SIZE_CODE: u8 = 8;
 const MAX_ROM_ONLY_ROM_SIZE_CODE: u8 = 0;
@@ -56,6 +58,7 @@ pub struct CartridgeHeader {
     has_battery: bool,
     has_rtc: bool,
     header_checksum: u8,
+    supports_cgb: bool,
 }
 
 impl CartridgeHeader {
@@ -113,6 +116,7 @@ impl CartridgeHeader {
             has_battery,
             has_rtc,
             header_checksum: checksum,
+            supports_cgb: (rom[CGB_FLAG_ADDR] & CGB_FLAG_BIT) != 0,
         })
     }
 
@@ -126,6 +130,10 @@ impl CartridgeHeader {
 
     pub fn has_rtc(&self) -> bool {
         self.has_rtc
+    }
+
+    pub fn supports_cgb(&self) -> bool {
+        self.supports_cgb
     }
 
     pub(crate) fn rom_size(&self) -> usize {

@@ -3,10 +3,12 @@ use std::io::BufReader;
 use std::path::PathBuf;
 
 use gb_core::video::{DMG_SHADES, Pixel, SCREEN_HEIGHT, SCREEN_WIDTH, VideoSink};
-use gb_core::{CartridgeHeader, GameBoy};
+use gb_core::{CartridgeHeader, GameBoy, Model};
 
 #[allow(dead_code)]
 pub const T_CYCLES_PER_SECOND: u64 = 4_194_304;
+#[allow(dead_code)]
+pub const BLARGG_MAX_T_CYCLES: u64 = 60 * T_CYCLES_PER_SECOND;
 const REFERENCE_GRAY_LEVELS: [u8; 4] = [255, 170, 85, 0];
 const SAMPLE_RATE: u32 = 48_000;
 const HEADER_CHECKSUM_START: usize = 0x0134;
@@ -33,9 +35,13 @@ pub fn load_rom(relative: &str) -> Vec<u8> {
 }
 
 pub fn game_boy(rom: Vec<u8>) -> GameBoy<Vec<u8>, Vec<u8>> {
+    game_boy_with_model(rom, Model::Dmg)
+}
+
+pub fn game_boy_with_model(rom: Vec<u8>, model: Model) -> GameBoy<Vec<u8>, Vec<u8>> {
     let header = CartridgeHeader::parse(&rom).expect("parse cartridge header");
     let ram = vec![0u8; header.ram_size()];
-    GameBoy::new(rom, ram, SAMPLE_RATE).expect("construct GameBoy")
+    GameBoy::with_model(rom, ram, SAMPLE_RATE, model).expect("construct GameBoy")
 }
 
 #[allow(dead_code)]
@@ -67,6 +73,20 @@ pub fn run_serial(
     }
 
     output
+}
+
+#[allow(dead_code)]
+pub fn assert_blargg_passes(relative: &str, model: Model) {
+    let mut gb = game_boy_with_model(load_rom(relative), model);
+    let output_bytes = run_serial(&mut gb, BLARGG_MAX_T_CYCLES, |out| {
+        let text = String::from_utf8_lossy(out);
+        text.contains("Passed") || text.contains("Failed")
+    });
+    let output = String::from_utf8_lossy(&output_bytes);
+    assert!(
+        output.contains("Passed"),
+        "ROM {relative} did not pass. Output:\n{output}"
+    );
 }
 
 #[allow(dead_code)]

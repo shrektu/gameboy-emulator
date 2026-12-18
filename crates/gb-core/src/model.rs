@@ -1,0 +1,78 @@
+use crate::cartridge::CartridgeHeader;
+
+pub(crate) const WRAM_BANKS: usize = if cfg!(feature = "cgb") { 8 } else { 2 };
+pub(crate) const VRAM_BANKS: usize = if cfg!(feature = "cgb") { 2 } else { 1 };
+
+#[cfg(feature = "cgb")]
+const CGB_CARTRIDGE_MODEL: Model = Model::Cgb;
+#[cfg(not(feature = "cgb"))]
+const CGB_CARTRIDGE_MODEL: Model = Model::Dmg;
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Model {
+    Dmg,
+    #[cfg(feature = "cgb")]
+    Cgb,
+}
+
+pub(crate) struct ModelSpec {
+    pub(crate) cgb_mode: bool,
+    pub(crate) boot_af: u16,
+    pub(crate) checksum_zero_clears_carries: bool,
+    pub(crate) boot_bc: u16,
+    pub(crate) boot_de: u16,
+    pub(crate) boot_hl: u16,
+    pub(crate) timer_counter: u16,
+    pub(crate) serial_control: u8,
+    pub(crate) serial_fast_clock: bool,
+    pub(crate) dma_register: u8,
+}
+
+const DMG_SPEC: ModelSpec = ModelSpec {
+    cgb_mode: false,
+    boot_af: 0x01B0,
+    checksum_zero_clears_carries: true,
+    boot_bc: 0x0013,
+    boot_de: 0x00D8,
+    boot_hl: 0x014D,
+    timer_counter: 0xABCC,
+    serial_control: 0x00,
+    serial_fast_clock: false,
+    dma_register: 0xFF,
+};
+
+#[cfg(feature = "cgb")]
+const CGB_SPEC: ModelSpec = ModelSpec {
+    cgb_mode: true,
+    boot_af: 0x1180,
+    checksum_zero_clears_carries: false,
+    boot_bc: 0x0000,
+    boot_de: 0xFF56,
+    boot_hl: 0x000D,
+    timer_counter: 0xABCC,
+    serial_control: 0x03,
+    serial_fast_clock: true,
+    dma_register: 0x00,
+};
+
+impl Model {
+    pub(crate) fn from_header(header: CartridgeHeader) -> Model {
+        if header.supports_cgb() {
+            CGB_CARTRIDGE_MODEL
+        } else {
+            Model::Dmg
+        }
+    }
+
+    pub(crate) fn spec(self) -> &'static ModelSpec {
+        match self {
+            Model::Dmg => &DMG_SPEC,
+            #[cfg(feature = "cgb")]
+            Model::Cgb => &CGB_SPEC,
+        }
+    }
+
+    pub(crate) fn is_cgb(self) -> bool {
+        self.spec().cgb_mode
+    }
+}

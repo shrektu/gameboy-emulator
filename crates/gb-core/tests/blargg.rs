@@ -1,18 +1,9 @@
 mod common;
 
-const MAX_T_CYCLES: u64 = 60 * common::T_CYCLES_PER_SECOND;
+use gb_core::Model;
 
 fn run_blargg_rom(relative_path: &str) {
-    let mut gb = common::game_boy(common::load_rom(relative_path));
-    let output_bytes = common::run_serial(&mut gb, MAX_T_CYCLES, |out| {
-        let text = String::from_utf8_lossy(out);
-        text.contains("Passed") || text.contains("Failed")
-    });
-    let output = String::from_utf8_lossy(&output_bytes);
-    assert!(
-        output.contains("Passed"),
-        "ROM {relative_path} did not pass. Output:\n{output}"
-    );
+    common::assert_blargg_passes(relative_path, Model::Dmg);
 }
 
 #[test]
@@ -114,7 +105,7 @@ fn has_ram_signature(ram: &[u8]) -> bool {
 fn run_blargg_ram_rom(relative_path: &str) {
     let mut gb = common::game_boy(common::load_rom(relative_path));
     let mut elapsed: u64 = 0;
-    while elapsed < MAX_T_CYCLES {
+    while elapsed < common::BLARGG_MAX_T_CYCLES {
         elapsed += u64::from(gb.step());
         let ram = gb.cartridge_ram();
         if has_ram_signature(ram) && ram[0] != RAM_RUNNING {

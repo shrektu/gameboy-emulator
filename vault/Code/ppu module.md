@@ -92,3 +92,7 @@ Decided out of scope in review:
 
 Still failing and not required: `ppu/intr_2_mode0_timing_sprites`, `ppu/lcdon_timing-GS`,
 `ppu/lcdon_write_timing-GS`. CGB features (M11) are absent.
+
+## M11, PR 1
+
+`vram` is an array of `VRAM_BANKS` banks of 8 KiB, with `VRAM_BANKS` 1 without the `cgb` feature and 2 with it, plus a `vram_bank` selector behind FF4F (`read_vram_bank` ORs 0xFE, `write_vram_bank` masks to the bank count). CPU and OAM DMA VRAM accesses and `peek` use the selected bank. The renderer still reads bank 0 only (`RENDER_VRAM_BANK`); attributes, tile bank 1 and palettes come in PR 2. The PPU is ticked in 4.194304 MHz units: 4 per M-cycle in normal speed and 2 in double speed, and it keeps running in a stall ([[bus module]]).

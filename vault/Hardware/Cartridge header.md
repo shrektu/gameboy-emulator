@@ -1,6 +1,6 @@
 ---
 tags: [hardware, cartridge, header]
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # Cartridge header
@@ -13,10 +13,11 @@ Part of [[Home]]. Reference for the cartridge header fields the core reads. Code
 | Address | Field | Handling |
 | --- | --- | --- |
 | 0x0134-0x014C | Title, manufacturer, flags and others | Summed into the header checksum; not otherwise parsed after M1 |
+| 0x0143 | CGB flag | Bit 7 is kept as `supports_cgb()` (public); `GameBoy::new` picks the CGB model from it when the `cgb` feature is on ([[model module]]) |
 | 0x0147 | Cartridge type | Selects the mapper; unsupported types are rejected |
 | 0x0148 | ROM size code | `32 KiB << code`, valid codes 0 to 8 |
 | 0x0149 | RAM size code | See below |
-| 0x014D | Header checksum | Verified; the byte is also kept and `GameBoy::new` uses it to choose the post-boot F register (0x80 when it is 0x00, else 0xB0) |
+| 0x014D | Header checksum | Verified; the byte is also kept and `GameBoy` uses it on the Dmg model to choose the post-boot F register (0x80 when it is 0x00, else 0xB0); the CGB model ignores it |
 
 The minimum ROM length is 0x0150 bytes (`MIN_ROM_LEN`); shorter input is `CartridgeError::Truncated`. The
 Nintendo logo bytes (0x0104-0x0133) and the global checksum (0x014E-0x014F) are not checked.
@@ -114,5 +115,4 @@ supported.
 
 ## Not parsed
 
-CGB flag (0x0143), SGB flag, title text, destination and licensee codes, global checksum. Open question: how
-the CGB flag is read when M11 starts.
+SGB flag, the other bits of the CGB flag, title text, destination and licensee codes, global checksum. The CGB flag is read since M11 PR 1 as bit 7 only (0x80 and 0xC0 are equivalent).

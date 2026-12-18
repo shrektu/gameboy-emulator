@@ -1,8 +1,12 @@
 mod render;
 
+use crate::model::VRAM_BANKS;
 use crate::video::{DMG_SHADES, Pixel, SCREEN_WIDTH};
 
 const VRAM_SIZE: usize = 8 * 1024;
+const VRAM_BANK_MASK: u8 = (VRAM_BANKS - 1) as u8;
+const VRAM_BANK_UNUSED_BITS: u8 = 0xFE;
+const RENDER_VRAM_BANK: usize = 0;
 const OAM_ENTRIES: usize = 40;
 const OAM_ENTRY_BYTES: usize = 4;
 const OAM_SIZE: usize = OAM_ENTRIES * OAM_ENTRY_BYTES;
@@ -80,7 +84,8 @@ struct OamObject {
 }
 
 pub(crate) struct Ppu {
-    vram: [u8; VRAM_SIZE],
+    vram: [[u8; VRAM_SIZE]; VRAM_BANKS],
+    vram_bank: u8,
     oam: [u8; OAM_SIZE],
     lcdc: u8,
     stat_enable: u8,
@@ -112,7 +117,8 @@ pub(crate) struct Ppu {
 impl Ppu {
     pub(crate) fn new_dmg() -> Ppu {
         let mut ppu = Ppu {
-            vram: [0; VRAM_SIZE],
+            vram: [[0; VRAM_SIZE]; VRAM_BANKS],
+            vram_bank: 0,
             oam: [0; OAM_SIZE],
             lcdc: DMG_LCDC,
             stat_enable: 0,
@@ -341,16 +347,32 @@ impl Ppu {
         matches!(self.reported_mode(), MODE_OAM_SCAN | MODE_DRAWING)
     }
 
+    fn active_vram(&self) -> &[u8] {
+        &self.vram[usize::from(self.vram_bank)]
+    }
+
+    fn active_vram_mut(&mut self) -> &mut [u8] {
+        &mut self.vram[usize::from(self.vram_bank)]
+    }
+
+    pub(crate) fn read_vram_bank(&self) -> u8 {
+        self.vram_bank | VRAM_BANK_UNUSED_BITS
+    }
+
+    pub(crate) fn write_vram_bank(&mut self, value: u8) {
+        self.vram_bank = value & VRAM_BANK_MASK;
+    }
+
     pub(crate) fn read_vram(&self, offset: u16) -> u8 {
         if self.is_vram_blocked() {
             return OPEN_BUS;
         }
-        read_or_open_bus(&self.vram, offset)
+        read_or_open_bus(self.active_vram(), offset)
     }
 
     pub(crate) fn write_vram(&mut self, offset: u16, value: u8) {
         if !self.is_vram_blocked() {
-            write_if_mapped(&mut self.vram, offset, value);
+            write_if_mapped(self.active_vram_mut(), offset, value);
         }
     }
 
@@ -372,7 +394,7 @@ impl Ppu {
     }
 
     pub(crate) fn read_vram_unblocked(&self, offset: u16) -> u8 {
-        read_or_open_bus(&self.vram, offset)
+        read_or_open_bus(self.active_vram(), offset)
     }
 
     pub(crate) fn read_oam_unblocked(&self, offset: u16) -> u8 {

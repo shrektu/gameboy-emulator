@@ -1,6 +1,6 @@
 ---
 tags: [code, dma]
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # dma module
@@ -52,3 +52,7 @@ No unit tests of its own. The six mooneye OAM DMA ROMs (`oam_dma/basic`, `oam_dm
 
 - Only OAM is blocked while active; other buses are not ([[OAM DMA]]).
 - `oam_dma/sources-GS` needs MBC5; it is covered and passes since M7.
+
+## M11, PR 1
+
+`new(register)` takes the initial FF46 value from `ModelSpec` (0xFF for Dmg, 0x00 for Cgb). The bus steps OAM DMA once per M-cycle on the CPU clock, so it runs twice as fast in real time in CGB double speed, and it stands still during a stall. In CGB mode a source page in 0xE0-0xFF reads the WRAM mirror (known gap, [[machine module]]).

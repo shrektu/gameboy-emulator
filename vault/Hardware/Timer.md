@@ -1,6 +1,6 @@
 ---
 tags: [hardware, timer]
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # Timer
@@ -68,3 +68,9 @@ M1 reloaded at once and delivered the interrupt through a one-tick `overflow_pen
 
 - No test inspects the timer in isolation; the 13 mooneye timer ROMs and blargg cover it ([[Test results]]).
 - DIV is not affected by STOP in the core (STOP is modelled as HALT, see [[SM83 CPU]]).
+
+## M11, PR 1
+
+In CGB double speed DIV and TIMA run on the CPU clock, so they advance twice as fast per fixed-clock unit; the counter still adds 4 per M-cycle. The APU frame sequencer stays at 512 Hz because its DIV bit moves from 12 to 13. A speed switch resets DIV ([[CGB speed switch]]). The CGB initial counter is the DMG value (Pan Docs gives none).
+
+Pan Docs says Color models give no timer tick when the timer is disabled while the selected bit is set. Mooneye `timer/rapid_toggle`, verified on CGB hardware, needs that tick, so the emulator keeps the DMG behaviour on both models (it passes on `Model::Cgb`).

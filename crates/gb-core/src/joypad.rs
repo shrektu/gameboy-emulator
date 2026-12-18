@@ -52,6 +52,10 @@ impl Joypad {
         self.lines_fell_since(prev)
     }
 
+    pub(crate) fn has_selected_held_button(&self) -> bool {
+        self.input_lines() != P1_KEYS_MASK
+    }
+
     fn input_lines(&self) -> u8 {
         let mut keys = P1_KEYS_MASK;
         if (self.select & P1_SELECT_DPAD_BIT) == 0 {
