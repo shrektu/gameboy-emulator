@@ -99,8 +99,8 @@ impl SquareChannel {
         }
     }
 
-    pub(crate) fn power_off(&mut self) {
-        self.length.power_off();
+    pub(crate) fn power_off(&mut self, clear_length: bool) {
+        self.length.power_off(clear_length);
         *self = Self {
             length: self.length,
             ..Self::new(self.has_sweep)

@@ -34,6 +34,7 @@ pub fn load_rom(relative: &str) -> Vec<u8> {
     })
 }
 
+#[allow(dead_code)]
 pub fn game_boy(rom: Vec<u8>) -> GameBoy<Vec<u8>, Vec<u8>> {
     game_boy_with_model(rom, Model::Dmg)
 }

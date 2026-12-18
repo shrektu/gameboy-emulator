@@ -128,7 +128,7 @@ Line counts are as of the M6 work (uncommitted); they are a size hint, not a con
 ## Planned pieces not yet present
 
 All modules of the architecture table exist since M6 and the MBC2, MBC3 and MBC5 mappers since M7. Still missing:
-the CGB APU differences (M11, PR 3) and special mappers (MBC6, MBC7, HuC). See [[ADR-0005 No framebuffer in the core]]
+special mappers (MBC6, MBC7, HuC). See [[ADR-0005 No framebuffer in the core]]
 and [[Roadmap]].
 
 ## Conventions

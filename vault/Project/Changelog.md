@@ -8,9 +8,20 @@ updated: 2026-12-18
 Part of [[Home]]. One entry per commit, newest first: what changed and why, linked to the notes it touched.
 Rule: every commit adds an entry here (see [[Development]]).
 
-## Unreleased — M11, PR 2 of 4 (CGB colour picture, CGB DMA, hosts)
+## Unreleased — M11, PR 3 of 4 (CGB sound differences)
 
-Milestone M11 ([[Roadmap]]): the second of four pull requests. No commit hash and no merge yet for this entry. Visible change:
+Milestone M11 ([[Roadmap]]): the third of four pull requests. No commit hash and no merge yet for this entry. Visible change: none in the apps beyond CGB games hearing the Color's sound behaviour; the Dmg model sounds exactly as before.
+
+- Console model data: `ModelSpec` gains `sound: SoundQuirks { length_follows_power, wave_access_window }`; `SystemBus::new` hands it to `Apu::new` (was `new_dmg`). The flags are read only on register accesses and NR52 power off, so the per-sample path is unchanged ([[model module]], [[apu module]], [[bus module]]).
+- Cgb differences: powering the APU off also zeroes the length counters and NRx1 writes are ignored while off; while channel 3 plays, the CPU reads and writes the byte being played at any time and a retrigger does not corrupt wave RAM ([[APU]]).
+- PCM12 (FF76) and PCM34 (FF77): read-only digital outputs of the four channels, Cgb model only, open bus on the Dmg model ([[CGB registers]], [[Memory map]]).
+- Tests ([[Test suites]], [[Test results]]): blargg `cgb_sound` 01-12 pass on `Model::Cgb` (08 to 12 failed before the change); `pcm_registers_expose_the_channel_outputs_on_cgb_only`. The cartridge-RAM runner in `tests/blargg.rs` took the signature as the end of the run and so let the `dmg_sound` tests pass without running; it now waits for the running status first. The `dmg_sound` results reported since M6 were therefore not actually checked by the old runner; all twelve now pass for real.
+- Known gaps: the Cgb model starts with the DMG post-boot APU state and zeroed wave RAM; the PCM values are the channel outputs of the last catch-up, not checked over time by any ROM; other CGB sound details that `cgb_sound` does not check are not modelled.
+- Vault and docs: changed [[APU]], [[apu module]], [[model module]], [[bus module]], [[CGB registers]], [[Memory map]], [[gb-core overview]], [[Roadmap]], [[Home]], [[Test suites]], [[Test results]], `README.md` and `docs/ARCHITECTURE.md`. PR 2 is recorded as merged (PR #13, merge `5c33499`).
+
+## M11, PR 2 of 4 (CGB colour picture, CGB DMA, hosts)
+
+Milestone M11 ([[Roadmap]]): the second of four pull requests; merged as PR #13 (merge `5c33499`). Visible change:
 `gb-desktop` and `gb-web` build `gb-core` with the `cgb` feature, so a `.gbc` game starts in colour; a DMG game stays grey on the
 Dmg model.
 

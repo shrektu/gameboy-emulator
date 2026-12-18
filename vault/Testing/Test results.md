@@ -37,7 +37,8 @@ vault. M1, M2 and M3 are merged (PR #1, #2, #3).
 | mooneye `boot_div-*`, `boot_hwio-*`, `boot_regs` for dmg0, mgb, sgb | Not targeted | APU register reads (M6) or other models; the core models the DMG ABC post-boot state |
 | blargg dmg_sound | Pass | 12 of 12 (`01-registers` to `12-wave write while on`) through the cartridge-RAM result runner (new in M6) |
 | audio tests (`tests/audio.rs`) | Pass | silence exactly zero, about 803 samples per frame at 48 kHz, DAC decay (new in M6) |
-| cgb-acid2 | Not run | M11 |
+| blargg cgb_sound | Pass | 12 of 12 on `Model::Cgb` (M11 PR 3); five of them (08, 09, 10, 11, 12) failed on the DMG behaviour before the CGB differences were added |
+| cgb-acid2 | Pass | matches `cgb-acid2.png` pixel for pixel on `Model::Cgb` (M11 PR 2, PR #13) |
 
 Quality gates for M3: aislop 100/100, dupehound 0.0 percent duplicates. The suite runtime after M3 was not
 reported (it was about 4 s after M2). CI was green for M1 (PR #1); the M2 PR #2 merged. Open question: CI state
@@ -131,11 +132,19 @@ On `feature/m11-cgb-core` (2026-12-17, merged as PR #12, merge `4faa526`): `carg
 
 ## M11 (CGB colour, CGB DMA and hosts, PR 2 of 4)
 
-On `feature/m11-cgb-color` (2026-12-18, not merged): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo clippy -p gb-core --all-targets -- -D warnings` (with and without `--features cgb`), `cargo test --workspace`, `cargo test -p gb-core` and `cargo test -p gb-core --features cgb` pass; `gb-core` builds for the three cross targets with and without the feature. New tests in `tests/cgb.rs`: `cgb-acid2` matches `cgb-acid2.png` pixel for pixel (colours compared through `to_rgba8888`), and the Fibonacci check passes for same-suite `dma/gbc_dma_cont`, `dma/gdma_addr_mask`, `dma/hdma_lcd_off`, `dma/hdma_mode0`, `ppu/blocking_bgpi_increase` and mealybug `dma/hdma_during_halt-C` (mealybug ROMs report through the same Fibonacci registers at `ld b,b` and also print a result table with FAILED or PASSED; there are no reference pictures for the two DMA ROMs).
+On `feature/m11-cgb-color` (2026-12-18, merged as PR #13, merge `5c33499`): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo clippy -p gb-core --all-targets -- -D warnings` (with and without `--features cgb`), `cargo test --workspace`, `cargo test -p gb-core` and `cargo test -p gb-core --features cgb` pass; `gb-core` builds for the three cross targets with and without the feature. New tests in `tests/cgb.rs`: `cgb-acid2` matches `cgb-acid2.png` pixel for pixel (colours compared through `to_rgba8888`), and the Fibonacci check passes for same-suite `dma/gbc_dma_cont`, `dma/gdma_addr_mask`, `dma/hdma_lcd_off`, `dma/hdma_mode0`, `ppu/blocking_bgpi_increase` and mealybug `dma/hdma_during_halt-C` (mealybug ROMs report through the same Fibonacci registers at `ld b,b` and also print a result table with FAILED or PASSED; there are no reference pictures for the two DMA ROMs).
 
 Mealybug `dma/hdma_timing-C` fails: 44 of the 56 result bytes match. All DIV duration checks (single and double speed) match; the STAT and FF55 reads taken a few M-cycles after the FF55 write do not (for example STAT reads 3 where hardware reads 0 one M-cycle later, FF55 reads 00 where hardware reads FF). Best reason: the whole pattern moves by about two dots when the LCD start phase is changed in an experiment (it reached 54 of 56 with a two-dot earlier LCD start on the Cgb model), so it looks like the LCD-on and HBlank phase against the CPU and not the DMA logic; not fixed because the PPU timing is shared and no other ROM asks for it. `size_of GameBoy<&[u8], &mut [u8]>`: 19,488 bytes without the feature, 52,376 with it. Speed was not measured.
 
 The extra M-cycle of an HBlank block (9 instead of Pan Docs' 8 in normal speed) is the one place where hardware-verified ROMs and Pan Docs disagree: with 8, `hdma_during_halt-C` and the DIV measurements of `hdma_timing-C` fail, with 9 they pass. General-purpose DMA keeps 8.
+
+## M11 (CGB sound differences, PR 3 of 4)
+
+On `feature/m11-cgb-sound` (2026-12-18, not merged): the same format and cross-target checks as PR 2 pass. blargg `cgb_sound` 01-12 on `Model::Cgb`: after the runner fix (below) and before the CGB differences 08 (len ctr during power), 09 (wave read while on), 10 (wave trigger while on), 11 (regs after power) and 12 (wave) failed and 01-07 passed; after them all twelve pass. `dmg_sound` 01-12 still pass on the Dmg model. PCM12 and PCM34 are checked by one test in `tests/cgb.rs`; no ROM here checks their values over time.
+
+The cartridge-RAM runner used to stop as soon as it saw the signature with status 0, which is the state for about 50 T-cycles before the ROM writes 0x80, so every `dmg_sound` test passed without running the ROM. The runner now waits for the status 0x80 and then for the end of the run; the twelve `dmg_sound` ROMs pass honestly.
+
+No disagreement between Pan Docs and a hardware-verified ROM turned up in this PR.
 
 ## Speed measurement
 
@@ -172,4 +181,5 @@ works as a whole, see [[Development]]).
 - 2026-12-16: M7 added the mooneye mbc1, mbc2 and mbc5 suites, `mbc3-tester`, `rtc3test` and the RTC API test; all pass.
 - 2026-12-17: M8 added three `gb-web` tests and the `gb-host` tests; all pass. The page was checked with a headless browser script only.
 - 2026-12-18: M11 PR 2 added `cgb-acid2` and six DMA and palette ROMs to `tests/cgb.rs`; all pass except mealybug `hdma_timing-C`, which was tried and is not in the suite.
+- 2026-12-18: M11 PR 3 added blargg `cgb_sound` 01-12 and the PCM test; all pass; the cartridge-RAM runner was fixed to wait for the running status.
 - 2026-12-17: M11 PR 1 added `tests/model.rs`, `tests/cgb.rs` and the CGB runs of the DMG-forced suites; all pass with and without the feature.

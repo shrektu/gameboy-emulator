@@ -5,7 +5,7 @@ updated: 2026-12-18
 
 # bus module
 
-Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/bus.rs` (369 lines). Hardware:
+Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/bus.rs` (435 lines). Hardware:
 [[Memory map]].
 
 ## Responsibility
@@ -85,7 +85,7 @@ No unit tests of its own; exercised through the blargg, mooneye and joypad tests
 
 ## Known gaps
 
-- PCM (FF76-FF77) is open bus until PR 3.
+- PCM (FF76-FF77) is read on the Cgb model only: `read_model_register` returns `apu.peek` for the peek path and `Bus::read` catches the APU up first; the Dmg model reads open bus.
 - Mid-line register writes and the other PPU gaps are listed in [[ppu module]].
 - Each access happens after its cycle's tick. The passing blargg `mem_timing` and mooneye timer, interrupt and
   OAM DMA ROMs are the evidence that this order is right for the covered cases.

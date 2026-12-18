@@ -26,6 +26,7 @@ pub(crate) struct WaveChannel {
     sample_buffer: u8,
     just_read_timer: u8,
     wave_ram: [u8; WAVE_RAM_SIZE],
+    access_window: bool,
     nr30: u8,
     nr31: u8,
     nr32: u8,
@@ -51,6 +52,7 @@ impl WaveChannel {
             sample_buffer: 0,
             just_read_timer: 0,
             wave_ram: [0; WAVE_RAM_SIZE],
+            access_window: true,
             nr30: 0,
             nr31: 0,
             nr32: 0,
@@ -59,8 +61,9 @@ impl WaveChannel {
         }
     }
 
-    pub(crate) fn new_dmg() -> Self {
+    pub(crate) fn new_dmg(access_window: bool) -> Self {
         Self {
+            access_window,
             length: LengthCounter::new_dmg(MAX_LENGTH),
             frequency: Self::DMG_FREQUENCY,
             nr30: Self::DMG_NR30,
@@ -72,11 +75,12 @@ impl WaveChannel {
         }
     }
 
-    pub(crate) fn power_off(&mut self) {
-        self.length.power_off();
+    pub(crate) fn power_off(&mut self, clear_length: bool) {
+        self.length.power_off(clear_length);
         *self = Self {
             length: self.length,
             wave_ram: self.wave_ram,
+            access_window: self.access_window,
             ..Self::new()
         };
     }
@@ -145,7 +149,7 @@ impl WaveChannel {
     fn cpu_wave_ram_index(&self, index: usize) -> Option<usize> {
         if !self.enabled {
             Some(index)
-        } else if self.just_read_timer > 0 {
+        } else if !self.access_window || self.just_read_timer > 0 {
             Some(self.sample_byte_index())
         } else {
             None
@@ -209,7 +213,7 @@ impl WaveChannel {
     }
 
     fn trigger(&mut self, frame_seq_step: u8) {
-        if self.enabled && self.timer <= u16::from(ACCESS_WINDOW_T_CYCLES) {
+        if self.access_window && self.enabled && self.timer <= u16::from(ACCESS_WINDOW_T_CYCLES) {
             self.corrupt_wave_ram();
         }
         self.enabled = self.dac_enabled();

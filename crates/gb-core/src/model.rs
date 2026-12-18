@@ -16,6 +16,12 @@ pub enum Model {
     Cgb,
 }
 
+#[derive(Copy, Clone)]
+pub(crate) struct SoundQuirks {
+    pub(crate) length_follows_power: bool,
+    pub(crate) wave_access_window: bool,
+}
+
 pub(crate) struct ModelSpec {
     pub(crate) cgb_mode: bool,
     pub(crate) boot_af: u16,
@@ -27,6 +33,7 @@ pub(crate) struct ModelSpec {
     pub(crate) serial_control: u8,
     pub(crate) serial_fast_clock: bool,
     pub(crate) dma_register: u8,
+    pub(crate) sound: SoundQuirks,
 }
 
 const DMG_SPEC: ModelSpec = ModelSpec {
@@ -40,6 +47,10 @@ const DMG_SPEC: ModelSpec = ModelSpec {
     serial_control: 0x00,
     serial_fast_clock: false,
     dma_register: 0xFF,
+    sound: SoundQuirks {
+        length_follows_power: false,
+        wave_access_window: true,
+    },
 };
 
 #[cfg(feature = "cgb")]
@@ -54,6 +65,10 @@ const CGB_SPEC: ModelSpec = ModelSpec {
     serial_control: 0x03,
     serial_fast_clock: true,
     dma_register: 0x00,
+    sound: SoundQuirks {
+        length_follows_power: true,
+        wave_access_window: false,
+    },
 };
 
 impl Model {

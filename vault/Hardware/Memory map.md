@@ -30,7 +30,8 @@ Part of [[Home]]. Reference for the 16-bit address space as the core models it. 
 | 0xFF80-0xFFFE | HRAM, 127 bytes | array in `SystemBus` | |
 | 0xFFFF | IE | `InterruptController` | |
 | 0xFF10-0xFF3F | sound registers and wave RAM | `Apu` ([[apu module]]) | [[APU]]; unused addresses in the range read 0xFF |
-| everything else | not mapped | reads 0xFF, writes ignored | Includes 0xFF03, 0xFF08-0xFF0E, 0xFF4C (reads 0xFF on both models), and the rest of 0xFF4C-0xFF7F; PCM FF76-FF77 stays here until PR 3 |
+| everything else | not mapped | reads 0xFF, writes ignored | Includes 0xFF03, 0xFF08-0xFF0E, 0xFF4C (reads 0xFF on both models), and the rest of 0xFF4C-0xFF7F |
+| 0xFF76-0xFF77 | PCM12, PCM34 (CGB model only) | `Apu::peek` through the bus model-register dispatch | [[CGB registers]]; read only, writes ignored; open bus on the Dmg model |
 
 ## Behaviour in the core
 
@@ -44,7 +45,7 @@ Part of [[Home]]. Reference for the 16-bit address space as the core models it. 
 ## Not yet modelled
 
 - Bus conflicts during OAM DMA: only OAM is blocked ([[OAM DMA]]).
-- On a CGB: the PCM registers (M11, PR 3); a DMG compatibility mode. An OAM DMA from pages 0xE0-0xFF reads the WRAM mirror.
+- On a CGB: a DMG compatibility mode. An OAM DMA from pages 0xE0-0xFF reads the WRAM mirror.
 - Boot ROM mapping: not planned ([[ADR-0007 Post-boot state instead of a boot ROM]]).
 
 ## Open questions

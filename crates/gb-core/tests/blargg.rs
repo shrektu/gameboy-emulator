@@ -103,12 +103,28 @@ fn has_ram_signature(ram: &[u8]) -> bool {
 }
 
 fn run_blargg_ram_rom(relative_path: &str) {
-    let mut gb = common::game_boy(common::load_rom(relative_path));
+    assert_blargg_ram_passes(relative_path, Model::Dmg);
+}
+
+#[cfg(feature = "cgb")]
+fn run_cgb_blargg_ram_rom(relative_path: &str) {
+    assert_blargg_ram_passes(relative_path, Model::Cgb);
+}
+
+fn assert_blargg_ram_passes(relative_path: &str, model: Model) {
+    let mut gb = common::game_boy_with_model(common::load_rom(relative_path), model);
     let mut elapsed: u64 = 0;
+    let mut seen_running = false;
+    let mut completed = false;
     while elapsed < common::BLARGG_MAX_T_CYCLES {
         elapsed += u64::from(gb.step());
         let ram = gb.cartridge_ram();
-        if has_ram_signature(ram) && ram[0] != RAM_RUNNING {
+        if !has_ram_signature(ram) {
+            continue;
+        }
+        seen_running |= ram[0] == RAM_RUNNING;
+        if seen_running && ram[0] != RAM_RUNNING {
+            completed = true;
             break;
         }
     }
@@ -120,6 +136,10 @@ fn run_blargg_ram_rom(relative_path: &str) {
         .position(|&b| b == TEXT_TERMINATOR)
         .unwrap_or(text_bytes.len());
     let text = String::from_utf8_lossy(&text_bytes[..end]);
+    assert!(
+        completed,
+        "ROM {relative_path} did not complete within the cycle limit"
+    );
     assert!(
         has_ram_signature(ram) && status == RAM_PASSED,
         "ROM {relative_path} failed (status={status:#04x}):\n{text}"
@@ -184,4 +204,76 @@ fn dmg_sound_11_regs_after_power() {
 #[test]
 fn dmg_sound_12_wave_write_while_on() {
     run_blargg_ram_rom("blargg/dmg_sound/rom_singles/12-wave write while on.gb");
+}
+
+#[cfg(feature = "cgb")]
+#[test]
+fn cgb_sound_01_registers() {
+    run_cgb_blargg_ram_rom("blargg/cgb_sound/rom_singles/01-registers.gb");
+}
+
+#[cfg(feature = "cgb")]
+#[test]
+fn cgb_sound_02_len_ctr() {
+    run_cgb_blargg_ram_rom("blargg/cgb_sound/rom_singles/02-len ctr.gb");
+}
+
+#[cfg(feature = "cgb")]
+#[test]
+fn cgb_sound_03_trigger() {
+    run_cgb_blargg_ram_rom("blargg/cgb_sound/rom_singles/03-trigger.gb");
+}
+
+#[cfg(feature = "cgb")]
+#[test]
+fn cgb_sound_04_sweep() {
+    run_cgb_blargg_ram_rom("blargg/cgb_sound/rom_singles/04-sweep.gb");
+}
+
+#[cfg(feature = "cgb")]
+#[test]
+fn cgb_sound_05_sweep_details() {
+    run_cgb_blargg_ram_rom("blargg/cgb_sound/rom_singles/05-sweep details.gb");
+}
+
+#[cfg(feature = "cgb")]
+#[test]
+fn cgb_sound_06_overflow_on_trigger() {
+    run_cgb_blargg_ram_rom("blargg/cgb_sound/rom_singles/06-overflow on trigger.gb");
+}
+
+#[cfg(feature = "cgb")]
+#[test]
+fn cgb_sound_07_len_sweep_period_sync() {
+    run_cgb_blargg_ram_rom("blargg/cgb_sound/rom_singles/07-len sweep period sync.gb");
+}
+
+#[cfg(feature = "cgb")]
+#[test]
+fn cgb_sound_08_len_ctr_during_power() {
+    run_cgb_blargg_ram_rom("blargg/cgb_sound/rom_singles/08-len ctr during power.gb");
+}
+
+#[cfg(feature = "cgb")]
+#[test]
+fn cgb_sound_09_wave_read_while_on() {
+    run_cgb_blargg_ram_rom("blargg/cgb_sound/rom_singles/09-wave read while on.gb");
+}
+
+#[cfg(feature = "cgb")]
+#[test]
+fn cgb_sound_10_wave_trigger_while_on() {
+    run_cgb_blargg_ram_rom("blargg/cgb_sound/rom_singles/10-wave trigger while on.gb");
+}
+
+#[cfg(feature = "cgb")]
+#[test]
+fn cgb_sound_11_regs_after_power() {
+    run_cgb_blargg_ram_rom("blargg/cgb_sound/rom_singles/11-regs after power.gb");
+}
+
+#[cfg(feature = "cgb")]
+#[test]
+fn cgb_sound_12_wave() {
+    run_cgb_blargg_ram_rom("blargg/cgb_sound/rom_singles/12-wave.gb");
 }

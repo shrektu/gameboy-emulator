@@ -5,7 +5,7 @@ updated: 2026-12-18
 
 # model module
 
-Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/model.rs` (78 lines). Decision:
+Part of [[Home]]; see [[gb-core overview]]. File: `crates/gb-core/src/model.rs` (94 lines). Decision:
 [[ADR-0013 Console model as runtime data behind a cargo feature]].
 
 ## Responsibility
@@ -20,7 +20,10 @@ pub enum Model { Dmg, #[cfg(feature = "cgb")] Cgb }
 pub(crate) struct ModelSpec {
     cgb_mode, boot_af, checksum_zero_clears_carries, boot_bc, boot_de, boot_hl,
     timer_counter, serial_control, serial_fast_clock, dma_register,
+    sound: SoundQuirks,
 }
+#[derive(Copy, Clone)]
+pub(crate) struct SoundQuirks { length_follows_power: bool, wave_access_window: bool }
 pub(crate) const WRAM_BANKS: usize; // 2, or 8 with the feature
 pub(crate) const VRAM_BANKS: usize; // 1, or 2 with the feature
 pub(crate) const CRAM_BYTES: usize; // 1, or 64 with the feature (one colour palette memory)
@@ -33,6 +36,8 @@ pub(crate) const CRAM_BYTES: usize; // 1, or 64 with the feature (one colour pal
 - Values: Dmg AF 0x01B0, BC 0x0013, DE 0x00D8, HL 0x014D, checksum rule on, DIV counter 0xABCC, SC 0x00 without fast clock, DMA 0xFF.
   Cgb (a CGB running a CGB game, Pan Docs power-up sequence) AF 0x1180, BC 0x0000, DE 0xFF56, HL 0x000D, checksum rule off, DIV counter
   0xABCC (the DMG value, Pan Docs gives none), SC 0x03 with fast clock, DMA 0x00.
+
+- `SoundQuirks` (APU differences as data): Dmg `length_follows_power: false, wave_access_window: true`; Cgb `true, false`. `SystemBus::new` passes `spec.sound` to `Apu::new` ([[apu module]], [[APU]]).
 
 ## Consumers
 
