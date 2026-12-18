@@ -91,7 +91,7 @@ a DMA transfer runs the CPU's OAM access is additionally blocked by the DMA unit
   the WX = 166 full-width window glitch.
 - Not passing and not required: `ppu/intr_2_mode0_timing_sprites`, `ppu/lcdon_timing-GS`,
   `ppu/lcdon_write_timing-GS`.
-- CGB features: banked VRAM, palettes, HDMA (M11).
+- CGB features are described in [[CGB palettes]] and [[CGB DMA]]; the PPU timing is the same on the Cgb model.
 - A pixel-FIFO renderer is not planned ([[Goals]]).
 
 ## Open questions

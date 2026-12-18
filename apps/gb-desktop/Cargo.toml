@@ -9,7 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-gb-core = { path = "../../crates/gb-core" }
+gb-core = { path = "../../crates/gb-core", features = ["cgb"] }
 gb-host = { path = "../../crates/gb-host" }
 eframe = "0.38"
 gilrs = "0.11"

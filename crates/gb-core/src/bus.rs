@@ -5,6 +5,7 @@ use crate::cartridge::{Cartridge, RAM_END, RAM_START, ROM_END, RtcState};
 use crate::cgb::CgbRegisters;
 use crate::cpu::Bus;
 use crate::dma::Dma;
+use crate::hdma::{Hdma, REG_HDMA1, REG_HDMA5};
 use crate::interrupts::{Interrupt, InterruptController};
 use crate::joypad::{Buttons, Joypad};
 use crate::model::{Model, WRAM_BANKS};
@@ -47,6 +48,9 @@ const PPU_START: u16 = 0xFF40;
 const DMA_REG: u16 = 0xFF46;
 const PPU_END: u16 = 0xFF4B;
 const REG_VBK: u16 = 0xFF4F;
+const CGB_PPU_START: u16 = 0xFF68;
+const CGB_PPU_END: u16 = 0xFF6C;
+const HDMA_UNITS_PER_BYTE: u8 = 2;
 const HRAM_START: u16 = 0xFF80;
 const HRAM_END: u16 = 0xFFFE;
 const REG_IE: u16 = 0xFFFF;
@@ -63,7 +67,9 @@ pub(crate) struct SystemBus<R, S> {
     dma: Dma,
     joypad: Joypad,
     cgb: CgbRegisters,
+    hdma: Hdma,
     model: Model,
+    cpu_halted: bool,
     stall_m_cycles: u32,
     t_cycles: u64,
 }
@@ -82,12 +88,14 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
             interrupts: InterruptController::new_dmg(),
             timer: Timer::new(spec.timer_counter),
             serial: Serial::new(spec.serial_control, spec.serial_fast_clock),
-            ppu: Ppu::new_dmg(),
+            ppu: Ppu::new(spec.cgb_mode),
             apu: Apu::new_dmg(sample_rate),
             dma: Dma::new(spec.dma_register),
             joypad: Joypad::new_dmg(),
             cgb: CgbRegisters::default(),
+            hdma: Hdma::new(),
             model,
+            cpu_halted: false,
             stall_m_cycles: 0,
             t_cycles: 0,
         }
@@ -206,6 +214,9 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
         if ppu_events.stat {
             self.interrupts.request(Interrupt::STAT);
         }
+        if ppu_events.hblank && !self.cpu_halted {
+            self.hdma.hblank_started();
+        }
     }
 
     fn tick_m_cycle(&mut self) {
@@ -217,10 +228,49 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
     }
 
     pub(crate) fn is_stalled(&self) -> bool {
-        self.stall_m_cycles > 0
+        self.stall_m_cycles > 0 || self.hdma.is_busy()
+    }
+
+    pub(crate) fn begin_step(&mut self) {
+        if self.stall_m_cycles == 0 {
+            self.hdma.start_pending_block();
+        }
     }
 
     pub(crate) fn step_stall(&mut self) {
+        if self.stall_m_cycles > 0 {
+            self.step_speed_stall();
+        } else {
+            self.step_dma_stall();
+        }
+    }
+
+    fn step_dma_stall(&mut self) {
+        self.tick_m_cycle();
+        if self.hdma.consume_handshake() {
+            return;
+        }
+        for _ in 0..self.cgb.units_per_m_cycle() / HDMA_UNITS_PER_BYTE {
+            self.copy_hdma_byte();
+        }
+    }
+
+    fn copy_hdma_byte(&mut self) {
+        if let Some(transfer) = self.hdma.next_transfer() {
+            let byte = self.read_hdma_source(transfer.source);
+            self.ppu.write_vram(transfer.destination, byte);
+        }
+    }
+
+    fn read_hdma_source(&self, address: u16) -> u8 {
+        match address {
+            0x0000..=ROM_END | RAM_START..=RAM_END => self.cartridge.read(address),
+            WRAM_START..=WRAM_END => self.wram[self.wram_index(address - WRAM_START)],
+            _ => OPEN_BUS,
+        }
+    }
+
+    fn step_speed_stall(&mut self) {
         let units = self.cgb.units_per_m_cycle();
         self.stall_m_cycles = self.stall_m_cycles.saturating_sub(1);
         self.advance_fixed_clock(units);
@@ -239,6 +289,8 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
         }
         match address {
             REG_VBK => self.ppu.read_vram_bank(),
+            REG_HDMA1..=REG_HDMA5 => self.hdma.read(address),
+            CGB_PPU_START..=CGB_PPU_END => self.ppu.read_cgb_register(address),
             _ => self.cgb.read(address),
         }
     }
@@ -249,6 +301,8 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
         }
         match address {
             REG_VBK => self.ppu.write_vram_bank(value),
+            REG_HDMA1..=REG_HDMA5 => self.hdma.write(address, value, self.ppu.is_hblank()),
+            CGB_PPU_START..=CGB_PPU_END => self.ppu.write_cgb_register(address, value),
             _ => self.cgb.write(address, value),
         }
     }
@@ -361,6 +415,10 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> Bus for SystemBus<R, S
         self.timer.set_double_speed(self.cgb.is_double_speed());
         self.stall_m_cycles = SPEED_SWITCH_PAUSE_UNITS / u32::from(self.cgb.units_per_m_cycle());
         true
+    }
+
+    fn set_halted(&mut self, halted: bool) {
+        self.cpu_halted = halted;
     }
 
     fn pending_interrupts(&self) -> u8 {

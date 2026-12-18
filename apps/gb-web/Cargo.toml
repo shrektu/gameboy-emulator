@@ -10,7 +10,7 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-gb-core = { path = "../../crates/gb-core" }
+gb-core = { path = "../../crates/gb-core", features = ["cgb"] }
 gb-host = { path = "../../crates/gb-host" }
 wasm-bindgen = "0.2.130"
 

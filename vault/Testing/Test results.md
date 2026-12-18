@@ -1,6 +1,6 @@
 ---
 tags: [testing, results]
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # Test results
@@ -127,7 +127,15 @@ Not checked:
 
 ## M11 (CGB machine base, PR 1 of 4)
 
-On `feature/m11-cgb-core` (2026-12-17, not merged): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass with and without `--features gb-core/cgb`; `gb-core` builds for `thumbv6m-none-eabi`, `thumbv8m.main-none-eabihf` and `wasm32-unknown-unknown`, each with and without `--features cgb`. With the feature blargg `cpu_instrs`, `instr_timing` and `mem_timing` pass on `Model::Cgb`. AGE speed-switch ROMs: one of six passes (`spsw-div-cgbBCE`), see [[Test suites]]. `size_of GameBoy<&[u8], &mut [u8]>`: 19,472 bytes without the feature, 52,240 with it. Speed was not measured.
+On `feature/m11-cgb-core` (2026-12-17, merged as PR #12, merge `4faa526`): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass with and without `--features gb-core/cgb`; `gb-core` builds for `thumbv6m-none-eabi`, `thumbv8m.main-none-eabihf` and `wasm32-unknown-unknown`, each with and without `--features cgb`. With the feature blargg `cpu_instrs`, `instr_timing` and `mem_timing` pass on `Model::Cgb`. AGE speed-switch ROMs: one of six passes (`spsw-div-cgbBCE`), see [[Test suites]]. `size_of GameBoy<&[u8], &mut [u8]>`: 19,472 bytes without the feature, 52,240 with it. Speed was not measured.
+
+## M11 (CGB colour, CGB DMA and hosts, PR 2 of 4)
+
+On `feature/m11-cgb-color` (2026-12-18, not merged): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo clippy -p gb-core --all-targets -- -D warnings` (with and without `--features cgb`), `cargo test --workspace`, `cargo test -p gb-core` and `cargo test -p gb-core --features cgb` pass; `gb-core` builds for the three cross targets with and without the feature. New tests in `tests/cgb.rs`: `cgb-acid2` matches `cgb-acid2.png` pixel for pixel (colours compared through `to_rgba8888`), and the Fibonacci check passes for same-suite `dma/gbc_dma_cont`, `dma/gdma_addr_mask`, `dma/hdma_lcd_off`, `dma/hdma_mode0`, `ppu/blocking_bgpi_increase` and mealybug `dma/hdma_during_halt-C` (mealybug ROMs report through the same Fibonacci registers at `ld b,b` and also print a result table with FAILED or PASSED; there are no reference pictures for the two DMA ROMs).
+
+Mealybug `dma/hdma_timing-C` fails: 44 of the 56 result bytes match. All DIV duration checks (single and double speed) match; the STAT and FF55 reads taken a few M-cycles after the FF55 write do not (for example STAT reads 3 where hardware reads 0 one M-cycle later, FF55 reads 00 where hardware reads FF). Best reason: the whole pattern moves by about two dots when the LCD start phase is changed in an experiment (it reached 54 of 56 with a two-dot earlier LCD start on the Cgb model), so it looks like the LCD-on and HBlank phase against the CPU and not the DMA logic; not fixed because the PPU timing is shared and no other ROM asks for it. `size_of GameBoy<&[u8], &mut [u8]>`: 19,488 bytes without the feature, 52,376 with it. Speed was not measured.
+
+The extra M-cycle of an HBlank block (9 instead of Pan Docs' 8 in normal speed) is the one place where hardware-verified ROMs and Pan Docs disagree: with 8, `hdma_during_halt-C` and the DIV measurements of `hdma_timing-C` fail, with 9 they pass. General-purpose DMA keeps 8.
 
 ## Speed measurement
 
@@ -163,4 +171,5 @@ works as a whole, see [[Development]]).
 - 2026-12-16: M6 added blargg `dmg_sound` 01-12 and `tests/audio.rs`; all pass.
 - 2026-12-16: M7 added the mooneye mbc1, mbc2 and mbc5 suites, `mbc3-tester`, `rtc3test` and the RTC API test; all pass.
 - 2026-12-17: M8 added three `gb-web` tests and the `gb-host` tests; all pass. The page was checked with a headless browser script only.
+- 2026-12-18: M11 PR 2 added `cgb-acid2` and six DMA and palette ROMs to `tests/cgb.rs`; all pass except mealybug `hdma_timing-C`, which was tried and is not in the suite.
 - 2026-12-17: M11 PR 1 added `tests/model.rs`, `tests/cgb.rs` and the CGB runs of the DMG-forced suites; all pass with and without the feature.

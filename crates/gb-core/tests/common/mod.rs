@@ -2,7 +2,7 @@ use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::PathBuf;
 
-use gb_core::video::{DMG_SHADES, Pixel, SCREEN_HEIGHT, SCREEN_WIDTH, VideoSink};
+use gb_core::video::{DMG_SHADES, Pixel, SCREEN_HEIGHT, SCREEN_WIDTH, VideoSink, to_rgba8888};
 use gb_core::{CartridgeHeader, GameBoy, Model};
 
 #[allow(dead_code)]
@@ -119,8 +119,7 @@ impl VideoSink for FrameSink {
     }
 }
 
-#[allow(dead_code)]
-pub fn load_reference_png(relative: &str) -> Vec<u8> {
+fn decode_png(relative: &str) -> (Vec<u8>, usize) {
     let png_path = test_rom_path(relative);
     let file = File::open(&png_path).unwrap_or_else(|err| {
         panic!("failed to open {}: {err}", png_path.display());
@@ -137,10 +136,52 @@ pub fn load_reference_png(relative: &str) -> Vec<u8> {
         png::ColorType::Rgba => 4,
         other => panic!("unsupported png color type: {other:?}"),
     };
-    buf[..info.buffer_size()]
-        .chunks_exact(channels)
+    buf.truncate(info.buffer_size());
+    (buf, channels)
+}
+
+#[allow(dead_code)]
+pub fn load_reference_png(relative: &str) -> Vec<u8> {
+    let (buf, channels) = decode_png(relative);
+    buf.chunks_exact(channels)
         .map(|px| nearest_shade_index(px[0]))
         .collect()
+}
+
+#[allow(dead_code)]
+pub fn load_reference_rgba(relative: &str) -> Vec<[u8; 4]> {
+    let (buf, channels) = decode_png(relative);
+    buf.chunks_exact(channels)
+        .map(|px| match channels {
+            1 | 2 => [px[0], px[0], px[0], u8::MAX],
+            _ => [px[0], px[1], px[2], u8::MAX],
+        })
+        .collect()
+}
+
+#[allow(dead_code)]
+pub struct ColorFrameSink {
+    pub pixels: Vec<[u8; 4]>,
+}
+
+impl ColorFrameSink {
+    #[allow(dead_code)]
+    pub fn new() -> Self {
+        Self {
+            pixels: vec![[0; 4]; SCREEN_WIDTH * SCREEN_HEIGHT],
+        }
+    }
+}
+
+impl VideoSink for ColorFrameSink {
+    fn line(&mut self, y: u8, pixels: &[Pixel; SCREEN_WIDTH]) {
+        let (rows, _) = self.pixels.as_chunks_mut::<SCREEN_WIDTH>();
+        if let Some(row) = rows.get_mut(usize::from(y)) {
+            for (rgba, &pixel) in row.iter_mut().zip(pixels) {
+                *rgba = to_rgba8888(pixel);
+            }
+        }
+    }
 }
 
 fn nearest_shade_index(gray: u8) -> u8 {

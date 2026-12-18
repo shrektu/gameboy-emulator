@@ -27,6 +27,7 @@ pub(crate) fn execute<B: Bus>(cpu: &mut Cpu, bus: &mut B, opcode: u8) {
             let _ = cpu.fetch_u8(bus);
             if !bus.switch_speed() {
                 cpu.state = CpuState::Halted;
+                bus.set_halted(true);
             }
         }
         0x18 => {
@@ -109,6 +110,7 @@ pub(crate) fn execute<B: Bus>(cpu: &mut Cpu, bus: &mut B, opcode: u8) {
                 cpu.halt_bug = true;
             } else {
                 cpu.state = CpuState::Halted;
+                bus.set_halted(true);
             }
         }
         0x40..=0x7F => {

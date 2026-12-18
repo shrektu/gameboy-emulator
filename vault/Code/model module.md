@@ -1,6 +1,6 @@
 ---
 tags: [code, model, cgb]
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # model module
@@ -23,6 +23,7 @@ pub(crate) struct ModelSpec {
 }
 pub(crate) const WRAM_BANKS: usize; // 2, or 8 with the feature
 pub(crate) const VRAM_BANKS: usize; // 1, or 2 with the feature
+pub(crate) const CRAM_BYTES: usize; // 1, or 64 with the feature (one colour palette memory)
 ```
 
 - `Model` is public and re-exported from `lib.rs`. `Model::spec()` returns the `ModelSpec` constant, `Model::is_cgb()` is

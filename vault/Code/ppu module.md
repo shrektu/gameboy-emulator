@@ -1,6 +1,6 @@
 ---
 tags: [code, ppu, video]
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # ppu module
@@ -68,8 +68,12 @@ VRAM and OAM while the PPU blocks them ([[bus module]]).
 
 `impl Ppu` continued: `render_scanline` clears the line to shade 0, draws background and window when LCDC bit 0
 is set, then objects when LCDC bit 1 is set. Helpers: `render_bg`, `render_window`, `render_tile_map_span`,
-`tile_map_color`, `render_objects`, `object_tile_and_row`, `bg_win_tile_addr`, `read_tile_color`, and the free
-`apply_palette`. Rules in [[PPU rendering]]. It reads `self.vram` directly (no blocking) with the register
+`tile_map_color`, `render_objects`, `object_tile_and_row`, `bg_win_tile_addr`, `read_tile_color(bank, ...)`, the
+span helpers `bg_span` and `window_span`, and the free `object_columns` (screen column and tile column of an object, shared by
+both paths), `flip_if` and `apply_palette`. The `ATTR_*` flip and priority bit constants (the same bits in the tile and the OAM
+attribute) and `TRANSPARENT_COLOR` live here and are shared with `render_cgb.rs`, which holds the colour path:
+`render_scanline_cgb`, `render_tile_map_span_cgb`, `tile_map_color_cgb`, `render_objects_cgb`, `keeps_winner`,
+`bg_covers_object` and `tile_bank`, plus its own palette and bank bit constants. Rules in [[PPU rendering]]. It reads `self.vram` directly (no blocking) with the register
 values at the moment mode 3 ends.
 
 ## Tests
@@ -95,4 +99,12 @@ Still failing and not required: `ppu/intr_2_mode0_timing_sprites`, `ppu/lcdon_ti
 
 ## M11, PR 1
 
-`vram` is an array of `VRAM_BANKS` banks of 8 KiB, with `VRAM_BANKS` 1 without the `cgb` feature and 2 with it, plus a `vram_bank` selector behind FF4F (`read_vram_bank` ORs 0xFE, `write_vram_bank` masks to the bank count). CPU and OAM DMA VRAM accesses and `peek` use the selected bank. The renderer still reads bank 0 only (`RENDER_VRAM_BANK`); attributes, tile bank 1 and palettes come in PR 2. The PPU is ticked in 4.194304 MHz units: 4 per M-cycle in normal speed and 2 in double speed, and it keeps running in a stall ([[bus module]]).
+`vram` is an array of `VRAM_BANKS` banks of 8 KiB, with `VRAM_BANKS` 1 without the `cgb` feature and 2 with it, plus a `vram_bank` selector behind FF4F (`read_vram_bank` ORs 0xFE, `write_vram_bank` masks to the bank count). CPU and OAM DMA VRAM accesses and `peek` use the selected bank. The DMG renderer reads bank 0 only (`RENDER_VRAM_BANK`). The PPU is ticked in 4.194304 MHz units: 4 per M-cycle in normal speed and 2 in double speed, and it keeps running in a stall ([[bus module]]).
+
+## M11, PR 2
+
+- `Ppu::new(cgb_mode)` replaces `new_dmg`; `cgb_mode` comes from `ModelSpec` and is the only model switch inside the PPU. New fields: two `ColorPalette` (`ppu/palette.rs`: 64 data bytes, index, auto-increment, `color(palette, index)` returns a `Pixel`), and `object_priority_by_x` (OPRI bit 0, fixed by the model, false on the Cgb model; FF6C writes are ignored). The palette arrays are `CRAM_BYTES` long (64 with the feature, 1 without) and are indexed through a mask, so no index can panic.
+- `render_scanline` returns into `render_scanline_cgb` (`ppu/render_cgb.rs`) when `cgb_mode` is set, once per line; the DMG code is the earlier path with its background, window and tile spans described by a `TileMapSpan` (`bg_span`, `window_span`) that both paths share. The colour path keeps a per-pixel `BgSample` (colour index, priority), reads tile id from bank 0 and the attribute from bank 1 at the same map offset, applies the flips, takes the tile row from the attribute's bank, and picks winners among the objects by OAM index (or by X when OPRI says so) before the background decides. Rules in [[CGB palettes]].
+- `is_window_visible_on_line` no longer requires LCDC bit 0 on the Cgb model (on a CGB that bit only controls priority).
+- Register access: `read_cgb_register` and `write_cgb_register` serve FF68-FF6C; the data registers are blocked while `is_vram_blocked()` (mode 3).
+- `PpuEvents.hblank` is set at the dot where mode 3 ends on a visible line; the bus passes it to [[hdma module]]. `is_hblank()` reports mode 0 including the LCD-off state.

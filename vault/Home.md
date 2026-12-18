@@ -1,6 +1,6 @@
 ---
 tags: [home, index]
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # Game Boy emulator knowledge base
@@ -9,8 +9,8 @@ Long-term memory of the project: what the real hardware does, what this code mod
 made, what the tests say, and what is still missing. Every commit updates the [[Changelog]] and the notes it
 touches (see [[Development]]). Code carries no comments, so the explanations live here and in `docs/`.
 
-Current state (2026-12-17): M0 to M3 and M5 to M7 are merged (PR #1 to #3 and #5 to #7); M4 (speed measurement) is
-deferred until dev boards exist; M8 (browser build) and M9 (debugger, PR #9 to PR #11) are merged; M11 (Game Boy Color) is in progress: PR 1 of 4, the machine base behind the `cgb` cargo feature, is implemented and not merged. See
+Current state (2026-12-18): M0 to M3 and M5 to M7 are merged (PR #1 to #3 and #5 to #7); M4 (speed measurement) is
+deferred until dev boards exist; M8 (browser build) and M9 (debugger, PR #9 to PR #11) are merged; M11 (Game Boy Color) is in progress: PR 1 of 4, the machine base behind the `cgb` cargo feature, is merged (PR #12, merge `4faa526`); PR 2 (colour picture, CGB DMA, hosts with the feature) is implemented and not merged. See
 [[Roadmap]].
 
 ## Project
@@ -53,6 +53,8 @@ deferred until dev boards exist; M8 (browser build) and M9 (debugger, PR #9 to P
 - [[OAM DMA]] - the transfer timeline, OAM blocking, sources, FF46.
 - [[CGB registers]] - KEY1, VBK, RP, SVBK and the plain CGB registers.
 - [[CGB speed switch]] - double speed, the two clocks and the stall.
+- [[CGB palettes]] - colour palettes, tile and object attributes, priorities.
+- [[CGB DMA]] - general-purpose and HBlank DMA, FF51-FF55.
 - [[Joypad]] - P1, buttons, the line-edge JOYPAD interrupt.
 - [[PPU timing]] - modes and dot counts, STAT line, LY quirks, LCD on and off, access blocking, mode-3 length.
 - [[PPU rendering]] - background, window line counter, objects, DMG priority, palettes.
@@ -74,6 +76,7 @@ deferred until dev boards exist; M8 (browser build) and M9 (debugger, PR #9 to P
 - [[dma module]] - `Dma` state machine for OAM DMA.
 - [[model module]] - `Model` and `ModelSpec`, the per-console data.
 - [[cgb module]] - `CgbRegisters`: KEY1, SVBK, RP and FF72-FF75.
+- [[hdma module]] - the CGB DMA state machine.
 - [[joypad module]] - `Joypad` and the public `Buttons`.
 
 ## Code (crates/gb-host)
