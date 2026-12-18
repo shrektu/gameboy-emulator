@@ -8,9 +8,20 @@ updated: 2026-12-18
 Part of [[Home]]. One entry per commit, newest first: what changed and why, linked to the notes it touched.
 Rule: every commit adds an entry here (see [[Development]]).
 
-## Unreleased — M11, PR 3 of 4 (CGB sound differences)
+## Unreleased — M11, PR 4 of 4 (the Color in the debugger)
 
-Milestone M11 ([[Roadmap]]): the third of four pull requests. No commit hash and no merge yet for this entry. Visible change: none in the apps beyond CGB games hearing the Color's sound behaviour; the Dmg model sounds exactly as before.
+Milestone M11 ([[Roadmap]]): the last of four pull requests; with it M11 is complete. No commit hash and no merge yet for this entry. Visible change: on a `.gbc` game the Graphics tab of the desktop debugger shows the Color; on a DMG game it is exactly as before.
+
+- Debug API in `gb-core` ([[machine module]], [[bus module]], [[ppu module]]): `GameBoy::vram_byte(bank, offset)` reads a byte of one 8 KiB VRAM bank whatever VBK selects, and `background_palette_ram()` and `object_palette_ram()` return the 64 bytes behind BCPD and OCPD (`PALETTE_RAM_BYTES`, exported from the crate root). No side effects, no PPU blocking. On the Dmg model and without the `cgb` feature bank 1 reads as bank 0 and the palette RAM is all zero; an offset beyond the bank reads 0xFF.
+- Snapshot ([[gb-desktop debugger overview]]): `DebugSnapshot` gains a `VideoSnapshot` (model, both VRAM banks, both palette RAMs; 16,512 bytes) in the new `debugger/video.rs`.
+- Viewer ([[gb-desktop debugger graphics module]]): on the Cgb model the pictures are built from the two banks and the palette RAMs of the snapshot (the 64 KiB slice shows only the bank VBK selects) in the new `decode_cgb.rs` and the `_cgb` functions of `sprite_decode.rs`. Background and Window apply the tile attributes (palette, bank, X and Y flip) and the hover text adds palette, bank, flips and priority; Sprites use the OAM palette and tile bank and show `OBJn Bm` instead of OBP0 and OBP1; Tiles show bank 0 and bank 1 side by side, with Plain, BG0-BG7 and OBJ0-OBJ7 as the palette and a strip of the 16 palettes with their raw RGB555 values on hover. The background counts as always enabled on the Color (LCDC bit 0 is the object priority there). Each view branches once per picture on `VideoSnapshot::is_color`; the Dmg paths are unchanged.
+- Tests ([[Test suites]], [[Test results]]): `video_debug_api_reads_both_vram_banks_and_the_palette_ram` and `video_debug_api_on_dmg_reads_bank_zero_and_empty_palette_ram`; in `graphics/tests.rs` a synthetic Color scene (attributes, both banks, both palette RAMs) whose viewer pictures of background, window and sprites equal the rendered frame pixel for pixel, and a `cgb-acid2` test that shows bank 1 tiles that differ from bank 0 and compares the viewer with the frame in the rows where the ROM leaves the registers alone.
+- Known gaps: the snapshot shows the registers and memory at one moment, and `cgb-acid2` changes them in the middle of a frame, so only rows 7 to 39 of its frame agree with the viewer; no model of the ten-sprites-per-line limit or of priority between layers and sprites; no DMG compatibility palettes (the Color model has no monochrome mode yet).
+- Vault and docs: changed [[gb-desktop debugger graphics module]], [[gb-desktop debugger overview]], [[Using the debugger]], [[machine module]], [[Roadmap]], [[Home]], [[Test suites]], [[Test results]], `README.md` and `docs/ARCHITECTURE.md`. PR 3 is recorded as merged (PR #14, merge `152a05f`).
+
+## M11, PR 3 of 4 (CGB sound differences)
+
+Milestone M11 ([[Roadmap]]): the third of four pull requests; merged as PR #14 (merge `152a05f`). Visible change: none in the apps beyond CGB games hearing the Color's sound behaviour; the Dmg model sounds exactly as before.
 
 - Console model data: `ModelSpec` gains `sound: SoundQuirks { length_follows_power, wave_access_window }`; `SystemBus::new` hands it to `Apu::new` (was `new_dmg`). The flags are read only on register accesses and NR52 power off, so the per-sample path is unchanged ([[model module]], [[apu module]], [[bus module]]).
 - Cgb differences: powering the APU off also zeroes the length counters and NRx1 writes are ignored while off; while channel 3 plays, the CPU reads and writes the byte being played at any time and a retrigger does not corrupt wave RAM ([[APU]]).

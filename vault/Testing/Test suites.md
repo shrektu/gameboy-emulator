@@ -196,9 +196,19 @@ then leaves them constant:
 - `arbitrary_memory_never_panics`: memory filled with 0x00, 0xFF and a changing pattern, an empty slice and a short slice
   give images of the right sizes.
 
+Added in M11, PR 4, on `Model::Cgb`:
+
+- `color_background_and_window_match_the_rendered_frame`: two scenes with tile attributes (palette, bank, flips, priority)
+  in VRAM bank 1, different tiles in both banks and both palette RAMs written through FF68 to FF6B; the decoded pictures
+  equal every rendered pixel.
+- `color_sprites_match_the_rendered_frame`: four objects with OAM palette, tile bank and flips, in 8 x 8 and 8 x 16.
+- `cgb_acid2_tiles_show_bank_one_and_the_stable_rows_agree`: the tiles picture is 256 x 192, bank 1 holds tiles that differ
+  from bank 0, and rows 7 to 39 of the `cgb-acid2` frame equal the viewer's background and window (the other rows are
+  drawn with registers changed in the middle of the frame).
+
 ## Debug API tests (M9)
 
-`crates/gb-core/tests/debug_api.rs`, three tests of the debug API through the public `GameBoy` entry points
+`crates/gb-core/tests/debug_api.rs`, four tests of the debug API through the public `GameBoy` entry points
 ([[machine module]]):
 
 - `stopping_does_not_change_emulation`: two machines run dmg-acid2 from power-on for 120 frames, one with `run_frame`,
@@ -210,6 +220,10 @@ then leaves them constant:
   them back; then `run_until` stops at every instruction until `peek(0xFF41)` shows mode 3 (the search is bounded) and
   `peek` of VRAM must still return the stored byte. It fails if `peek` uses the blocked VRAM read.
 - `run_until_stops_at_expected_pc`: on the tiny ROM the callback stops at PC 0x010A and `cpu_state().pc` agrees.
+- `video_debug_api_on_dmg_reads_bank_zero_and_empty_palette_ram` (M11, PR 4; also with the `cgb` feature off): `vram_byte`
+  reads the same byte from bank 1 as from bank 0 on the Dmg model, 0xFF beyond the bank, and both palette RAMs are zero.
+  Its Color counterpart, `video_debug_api_reads_both_vram_banks_and_the_palette_ram`, is in `tests/cgb.rs`: the two banks
+  keep their own bytes while VBK selects bank 1, and the palette RAMs hold what the BCPD and OCPD writes stored.
 
 ## Joypad tests
 

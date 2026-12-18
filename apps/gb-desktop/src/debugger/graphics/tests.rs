@@ -1,13 +1,17 @@
-use gb_core::GameBoy;
 use gb_core::audio::NullAudio;
 use gb_core::video::{DMG_SHADES, SCREEN_HEIGHT, SCREEN_WIDTH, to_rgba8888};
+use gb_core::{GameBoy, Model};
 use gb_host::frame::RgbaVideoSink;
 use gb_host::test_rom::{RAM_SIZE_NONE, TYPE_ROM_ONLY, build_rom};
 
 use super::decode::{
-    Layer, Registers, RgbaImage, cell_info, layer_image, tile_info, tiles_image, visible_regions,
+    Layer, PLAIN_PALETTE, Registers, RgbaImage, cell_info, layer_image, shade_colors, tile_info,
+    tiles_image, visible_regions,
 };
-use super::sprite_decode::{SPRITE_COUNT, sprite_atlas, sprite_image, sprites};
+use super::decode_cgb::{layer_image_cgb, tiles_image_cgb};
+use super::sprite_decode::{
+    SPRITE_COUNT, sprite_atlas, sprite_atlas_cgb, sprite_image, sprite_image_cgb, sprites,
+};
 use crate::debugger::DebugSnapshot;
 use crate::session::Machine;
 
@@ -293,4 +297,218 @@ fn arbitrary_memory_never_panics() {
     }
     exercise(&[]);
     exercise(&[0x55; 0x9000]);
+}
+
+const ADDR_VBK: u16 = 0xFF4F;
+const ADDR_BCPS: u16 = 0xFF68;
+const ADDR_BCPD: u16 = 0xFF69;
+const ADDR_OCPS: u16 = 0xFF6A;
+const ADDR_OCPD: u16 = 0xFF6B;
+const AUTO_INCREMENT: u8 = 0x80;
+const PALETTE_RAM_BYTES: u16 = 64;
+const ATTR_PICKS: [u8; 8] = [0x00, 0x09, 0x22, 0x43, 0x6C, 0x85, 0x17, 0xFE];
+const BANK_BIT: u8 = 0x08;
+const ACID_ROM: &str = "../../test-roms/game-boy-test-roms/cgb-acid2/cgb-acid2.gbc";
+const ACID_FRAMES: usize = 120;
+const ACID_STABLE_ROWS: std::ops::Range<usize> = 7..40;
+const OBJECT_ATTRS: [u8; 4] = [
+    0x01,
+    ATTR_X_FLIP | BANK_BIT | 0x03,
+    ATTR_Y_FLIP | 0x05,
+    0x67 | BANK_BIT,
+];
+
+fn color_byte(index: u16, salt: u16) -> u8 {
+    u8::try_from((index * 37 + salt * 11 + 5) % 256).unwrap_or(0)
+}
+
+fn store_palettes(code: &mut Vec<u8>) {
+    for (index_addr, data_addr, salt) in [(ADDR_BCPS, ADDR_BCPD, 1), (ADDR_OCPS, ADDR_OCPD, 2)] {
+        store(code, index_addr, AUTO_INCREMENT);
+        for index in 0..PALETTE_RAM_BYTES {
+            store(code, data_addr, color_byte(index, salt));
+        }
+    }
+}
+
+fn store_color_tiles(code: &mut Vec<u8>) {
+    for bank in 0..2u8 {
+        store(code, ADDR_VBK, bank);
+        for addr in TILE_ADDRS {
+            for offset in 0..16 {
+                store(
+                    code,
+                    addr + offset,
+                    tile_byte(addr + u16::from(bank) * 0x111, offset),
+                );
+            }
+        }
+    }
+}
+
+fn store_color_maps(code: &mut Vec<u8>) {
+    for bank in [1u8, 0] {
+        store(code, ADDR_VBK, bank);
+        for (base, shift) in [(MAP_LOW, 0), (MAP_HIGH, 3)] {
+            for row in 0..MAP_CELLS {
+                for col in 0..MAP_CELLS {
+                    let pick = usize::from(col * 3 + row * 5 + shift);
+                    let value = if bank == 0 {
+                        MAP_IDS[pick % MAP_IDS.len()]
+                    } else {
+                        ATTR_PICKS[(pick / 2) % ATTR_PICKS.len()]
+                    };
+                    store(code, base + row * MAP_CELLS + col, value);
+                }
+            }
+        }
+    }
+}
+
+fn color_rom(scene: &Scene, objects: bool) -> Vec<u8> {
+    let mut code = Vec::new();
+    store(&mut code, ADDR_LCDC, 0);
+    store_color_tiles(&mut code);
+    store_color_maps(&mut code);
+    store(&mut code, ADDR_VBK, 0);
+    store_palettes(&mut code);
+    store(&mut code, ADDR_SCX, scene.scx);
+    store(&mut code, ADDR_SCY, scene.scy);
+    store(&mut code, ADDR_WX, scene.wx);
+    store(&mut code, ADDR_WY, scene.wy);
+    if objects {
+        for (index, attr) in (0u8..).zip(OBJECT_ATTRS) {
+            let base = OAM + u16::from(index) * 4;
+            let x = OBJECT_FIRST_X + index * OBJECT_SPACING;
+            for (addr, value) in (base..).zip([OBJECT_Y, x, OBJECT_TILE, attr]) {
+                store(&mut code, addr, value);
+            }
+        }
+    }
+    store(&mut code, ADDR_LCDC, scene.lcdc);
+    code.extend([JR, SELF_LOOP]);
+    finish(code)
+}
+
+fn run_color(rom: Vec<u8>, frames: usize) -> (DebugSnapshot, Vec<u8>) {
+    let mut gb: Machine =
+        GameBoy::with_model(rom, vec![], SAMPLE_RATE, Model::Cgb).expect("valid rom");
+    let mut sink = RgbaVideoSink::new();
+    for _ in 0..frames {
+        sink.render_frame(&mut gb, &mut NullAudio);
+    }
+    (DebugSnapshot::capture(&gb), sink.pixels().to_vec())
+}
+
+#[test]
+fn color_background_and_window_match_the_rendered_frame() {
+    let scenes = [
+        Scene {
+            lcdc: WINDOW_LCDC | UNSIGNED_DATA | MAP_WINDOW_HIGH,
+            scx: 13,
+            scy: 21,
+            wx: 47,
+            wy: 30,
+        },
+        Scene {
+            lcdc: WINDOW_LCDC | MAP_BG_HIGH,
+            scx: 250,
+            scy: 240,
+            wx: 7,
+            wy: 0,
+        },
+    ];
+    for scene in scenes {
+        let (snapshot, pixels) = run_color(color_rom(&scene, false), SETTLE_FRAMES);
+        assert!(snapshot.video.is_color());
+        assert!(has_variety(&pixels));
+        let regs = Registers::read(&snapshot.memory).with_color(true);
+        let background = layer_image_cgb(&snapshot.video, &regs, Layer::Background);
+        let window = layer_image_cgb(&snapshot.video, &regs, Layer::Window);
+        for y in 0..SCREEN_HEIGHT {
+            for x in 0..SCREEN_WIDTH {
+                let expected = composed((&background, &window), &regs, x, y);
+                assert_eq!(
+                    rendered(&pixels, x, y),
+                    expected,
+                    "lcdc {:#x} at {x},{y}",
+                    scene.lcdc
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn color_sprites_match_the_rendered_frame() {
+    for tall in [false, true] {
+        let size = if tall { TALL_OBJECTS } else { 0 };
+        let scene = Scene {
+            lcdc: SCREEN_ON | UNSIGNED_DATA | OBJECTS_ON | size,
+            scx: 0,
+            scy: 0,
+            wx: 0,
+            wy: 0,
+        };
+        let (snapshot, pixels) = run_color(color_rom(&scene, true), SETTLE_FRAMES);
+        let regs = Registers::read(&snapshot.memory).with_color(true);
+        let backdrop = layer_image_cgb(&snapshot.video, &regs, Layer::Background);
+        let mut expected: Vec<[u8; RGBA]> = (0..SCREEN_HEIGHT * SCREEN_WIDTH)
+            .map(|at| backdrop.pixel(at % SCREEN_WIDTH, at / SCREEN_WIDTH))
+            .collect();
+        let backdrop_only = expected.clone();
+        for sprite in sprites(&snapshot.memory).iter().take(OBJECT_ATTRS.len()) {
+            let image = sprite_image_cgb(&snapshot.video, &regs, sprite);
+            for y in 0..image.height {
+                for x in 0..image.width {
+                    let pixel = image.pixel(x, y);
+                    if pixel[3] != 0 {
+                        let at = (usize::from(sprite.y) - 16 + y) * SCREEN_WIDTH
+                            + usize::from(sprite.x)
+                            - 8
+                            + x;
+                        expected[at] = pixel;
+                    }
+                }
+            }
+        }
+        assert_ne!(expected, backdrop_only);
+        for y in 0..SCREEN_HEIGHT {
+            for x in 0..SCREEN_WIDTH {
+                assert_eq!(
+                    rendered(&pixels, x, y),
+                    expected[y * SCREEN_WIDTH + x],
+                    "tall {tall} at {x},{y}"
+                );
+            }
+        }
+        let atlas = sprite_atlas_cgb(&snapshot.memory, &regs, &snapshot.video);
+        assert_eq!((atlas.width, atlas.height), (64, 80));
+    }
+}
+
+#[test]
+fn cgb_acid2_tiles_show_bank_one_and_the_stable_rows_agree() {
+    let rom = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(ACID_ROM))
+        .expect("run scripts/fetch-test-roms.sh");
+    let (snapshot, pixels) = run_color(rom, ACID_FRAMES);
+    let tiles = tiles_image_cgb(&snapshot.video, &shade_colors(PLAIN_PALETTE));
+    assert_eq!((tiles.width, tiles.height), (256, 192));
+    let bank_one_differs = (0..384).any(|index| {
+        let (column, row) = ((index % 16) * 8, (index / 16) * 8);
+        (0..8).any(|y| {
+            (0..8)
+                .any(|x| tiles.pixel(column + x, row + y) != tiles.pixel(128 + column + x, row + y))
+        })
+    });
+    assert!(bank_one_differs);
+    let regs = Registers::read(&snapshot.memory).with_color(true);
+    let background = layer_image_cgb(&snapshot.video, &regs, Layer::Background);
+    let window = layer_image_cgb(&snapshot.video, &regs, Layer::Window);
+    for y in ACID_STABLE_ROWS {
+        for x in 0..SCREEN_WIDTH {
+            let expected = composed((&background, &window), &regs, x, y);
+            assert_eq!(rendered(&pixels, x, y), expected, "at {x},{y}");
+        }
+    }
 }

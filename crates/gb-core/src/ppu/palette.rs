@@ -1,4 +1,4 @@
-use crate::model::CRAM_BYTES;
+use crate::model::{CRAM_BYTES, PALETTE_RAM_BYTES};
 use crate::video::Pixel;
 
 const CRAM_INDEX_MASK: usize = CRAM_BYTES - 1;
@@ -80,6 +80,14 @@ impl ColorPalette {
         let low = self.data[base & CRAM_INDEX_MASK];
         let high = self.data[(base + 1) & CRAM_INDEX_MASK];
         u16::from_le_bytes([low, high]) & COLOR_MASK
+    }
+
+    pub(super) fn bytes(&self) -> [u8; PALETTE_RAM_BYTES] {
+        let mut bytes = [0; PALETTE_RAM_BYTES];
+        for (target, source) in bytes.iter_mut().zip(self.data) {
+            *target = source;
+        }
+        bytes
     }
 
     fn slot(&self) -> usize {

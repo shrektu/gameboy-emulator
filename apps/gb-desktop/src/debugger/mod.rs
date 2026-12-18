@@ -6,6 +6,7 @@ mod graphics;
 mod hex;
 mod memory_view;
 mod registers;
+pub(crate) mod video;
 mod window;
 
 #[cfg(test)]
@@ -18,6 +19,7 @@ use gb_core::CpuSnapshot;
 
 use crate::session::Machine;
 
+pub(crate) use video::VideoSnapshot;
 pub(crate) use window::DebuggerWindow;
 
 pub(crate) const MEMORY_SIZE: usize = 0x1_0000;
@@ -25,6 +27,7 @@ pub(crate) const MEMORY_SIZE: usize = 0x1_0000;
 pub(crate) struct DebugSnapshot {
     pub(crate) cpu: CpuSnapshot,
     pub(crate) memory: Vec<u8>,
+    pub(crate) video: VideoSnapshot,
 }
 
 impl DebugSnapshot {
@@ -33,6 +36,7 @@ impl DebugSnapshot {
         Self {
             cpu: gb.cpu_state(),
             memory,
+            video: VideoSnapshot::capture(gb),
         }
     }
 }

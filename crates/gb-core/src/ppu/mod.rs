@@ -2,7 +2,7 @@ mod palette;
 mod render;
 mod render_cgb;
 
-use crate::model::VRAM_BANKS;
+use crate::model::{PALETTE_RAM_BYTES, VRAM_BANKS};
 use crate::video::{DMG_SHADES, Pixel, SCREEN_WIDTH};
 use palette::ColorPalette;
 
@@ -423,6 +423,27 @@ impl Ppu {
             REG_OCPS => self.obj_palette.write_index(value),
             REG_OCPD => self.obj_palette.write_data(blocked, value),
             _ => {}
+        }
+    }
+
+    pub(crate) fn debug_vram(&self, bank: u8, offset: u16) -> u8 {
+        let bank = if self.cgb_mode { bank } else { 0 };
+        read_or_open_bus(self.vram_bank_data(usize::from(bank)), offset)
+    }
+
+    pub(crate) fn debug_bg_palette(&self) -> [u8; PALETTE_RAM_BYTES] {
+        self.debug_palette(&self.bg_palette)
+    }
+
+    pub(crate) fn debug_obj_palette(&self) -> [u8; PALETTE_RAM_BYTES] {
+        self.debug_palette(&self.obj_palette)
+    }
+
+    fn debug_palette(&self, palette: &ColorPalette) -> [u8; PALETTE_RAM_BYTES] {
+        if self.cgb_mode {
+            palette.bytes()
+        } else {
+            [0; PALETTE_RAM_BYTES]
         }
     }
 

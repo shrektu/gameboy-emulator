@@ -1,7 +1,9 @@
 use super::decode::{
-    Registers, RgbaImage, SPRITE_SHORT_HEIGHT, SPRITE_TALL_HEIGHT, TILE_BYTES, TILE_DATA_BASE,
-    TILE_PIXELS, read, shade_rgba, tile_color,
+    Colors, Flip, Registers, RgbaImage, SPRITE_SHORT_HEIGHT, SPRITE_TALL_HEIGHT, TILE_BYTES,
+    TILE_PIXELS, mirror, read, shade_colors, tile_color, vram,
 };
+use super::decode_cgb::{TileAttributes, palette_colors};
+use crate::debugger::VideoSnapshot;
 
 pub(super) const SPRITE_COUNT: usize = 40;
 pub(super) const SPRITE_WIDTH: usize = TILE_PIXELS;
@@ -34,12 +36,11 @@ impl Sprite {
         self.attr & ATTR_BEHIND_BG != 0
     }
 
-    pub(super) fn y_flip(&self) -> bool {
-        self.attr & ATTR_Y_FLIP != 0
-    }
-
-    pub(super) fn x_flip(&self) -> bool {
-        self.attr & ATTR_X_FLIP != 0
+    pub(super) fn flip(&self) -> Flip {
+        Flip {
+            x: self.attr & ATTR_X_FLIP != 0,
+            y: self.attr & ATTR_Y_FLIP != 0,
+        }
     }
 
     pub(super) fn uses_obp1(&self) -> bool {
@@ -73,11 +74,7 @@ pub(super) fn sprites(memory: &[u8]) -> Vec<Sprite> {
 }
 
 fn sprite_tile_row(sprite: &Sprite, height: usize, image_row: usize) -> (usize, usize) {
-    let row = if sprite.y_flip() {
-        height - 1 - image_row
-    } else {
-        image_row
-    };
+    let row = mirror(image_row, height, sprite.flip().y);
     let (tile, tile_row) = if height == SPRITE_SHORT_HEIGHT {
         (sprite.tile, row)
     } else if row < TILE_PIXELS {
@@ -85,32 +82,43 @@ fn sprite_tile_row(sprite: &Sprite, height: usize, image_row: usize) -> (usize, 
     } else {
         (sprite.tile | TALL_TILE_BOTTOM, row - TILE_PIXELS)
     };
-    (TILE_DATA_BASE + usize::from(tile) * TILE_BYTES, tile_row)
+    (usize::from(tile) * TILE_BYTES, tile_row)
+}
+
+fn sprite_pixels(sprite: &Sprite, regs: &Registers, tiles: &[u8], colors: &Colors) -> RgbaImage {
+    let height = regs.sprite_height();
+    let flip_x = sprite.flip().x;
+    let mut image = RgbaImage::new(SPRITE_WIDTH, height);
+    for image_row in 0..height {
+        let (tile_offset, tile_row) = sprite_tile_row(sprite, height, image_row);
+        for image_col in 0..SPRITE_WIDTH {
+            let col = mirror(image_col, SPRITE_WIDTH, flip_x);
+            let color = tile_color(tiles, tile_offset, tile_row, col);
+            if color != 0 {
+                image.put(image_col, image_row, colors[usize::from(color)]);
+            }
+        }
+    }
+    image
 }
 
 pub(super) fn sprite_image(memory: &[u8], regs: &Registers, sprite: &Sprite) -> RgbaImage {
-    let height = regs.sprite_height();
     let palette = if sprite.uses_obp1() {
         regs.obp1
     } else {
         regs.obp0
     };
-    let mut image = RgbaImage::new(SPRITE_WIDTH, height);
-    for image_row in 0..height {
-        let (tile_addr, tile_row) = sprite_tile_row(sprite, height, image_row);
-        for image_col in 0..SPRITE_WIDTH {
-            let col = if sprite.x_flip() {
-                SPRITE_WIDTH - 1 - image_col
-            } else {
-                image_col
-            };
-            let color = tile_color(memory, tile_addr, tile_row, col);
-            if color != 0 {
-                image.put(image_col, image_row, shade_rgba(palette, color));
-            }
-        }
-    }
-    image
+    sprite_pixels(sprite, regs, vram(memory), &shade_colors(palette))
+}
+
+pub(super) fn sprite_image_cgb(
+    video: &VideoSnapshot,
+    regs: &Registers,
+    sprite: &Sprite,
+) -> RgbaImage {
+    let attributes = TileAttributes::from_byte(sprite.attr);
+    let colors = palette_colors(&video.obj_palette, attributes.palette);
+    sprite_pixels(sprite, regs, &video.vram[attributes.bank], &colors)
 }
 
 pub(super) fn sprite_atlas_origin(index: usize) -> (usize, usize) {
@@ -120,14 +128,14 @@ pub(super) fn sprite_atlas_origin(index: usize) -> (usize, usize) {
     )
 }
 
-pub(super) fn sprite_atlas(memory: &[u8], regs: &Registers) -> RgbaImage {
+fn atlas_of(image_of: impl Fn(&Sprite) -> RgbaImage, memory: &[u8]) -> RgbaImage {
     let rows = SPRITE_COUNT.div_ceil(SPRITE_ATLAS_COLUMNS);
     let mut atlas = RgbaImage::new(
         SPRITE_ATLAS_COLUMNS * SPRITE_WIDTH,
         rows * SPRITE_TALL_HEIGHT,
     );
     for sprite in sprites(memory) {
-        let image = sprite_image(memory, regs, &sprite);
+        let image = image_of(&sprite);
         let (left, top) = sprite_atlas_origin(sprite.index);
         for y in 0..image.height {
             for x in 0..image.width {
@@ -136,4 +144,16 @@ pub(super) fn sprite_atlas(memory: &[u8], regs: &Registers) -> RgbaImage {
         }
     }
     atlas
+}
+
+pub(super) fn sprite_atlas(memory: &[u8], regs: &Registers) -> RgbaImage {
+    atlas_of(|sprite| sprite_image(memory, regs, sprite), memory)
+}
+
+pub(super) fn sprite_atlas_cgb(
+    memory: &[u8],
+    regs: &Registers,
+    video: &VideoSnapshot,
+) -> RgbaImage {
+    atlas_of(|sprite| sprite_image_cgb(video, regs, sprite), memory)
 }

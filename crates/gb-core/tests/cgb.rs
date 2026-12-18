@@ -5,7 +5,7 @@ mod common;
 
 use gb_core::audio::NullAudio;
 use gb_core::video::{Pixel, SCREEN_WIDTH, VideoSink};
-use gb_core::{Buttons, GameBoy, Model};
+use gb_core::{Buttons, GameBoy, Model, PALETTE_RAM_BYTES};
 
 const SCREEN_LINES: usize = 144;
 const ROM_SIZE: usize = 32 * 1024;
@@ -484,4 +484,53 @@ fn pcm_registers_expose_the_channel_outputs_on_cgb_only() {
     );
     assert_eq!(result(&dmg, 0), 0xFF, "PCM12 is open bus on the DMG");
     assert_eq!(result(&dmg, 1), 0xFF, "PCM34 is open bus on the DMG");
+}
+
+const BG_COLOR_BYTES: [u8; 4] = [0x1F, 0x7C, 0xE0, 0x03];
+const OBJ_COLOR_BYTES: [u8; 2] = [0xAB, 0x4D];
+const OBJ_FIRST_BYTE: u8 = 8;
+const AUTO_INCREMENT_FROM_START: u8 = 0x80;
+
+#[test]
+fn video_debug_api_reads_both_vram_banks_and_the_palette_ram() {
+    let mut program = Program::default()
+        .ld_a(0)
+        .store_io(0x40)
+        .ld_a(0)
+        .store_io(0x4F)
+        .ld_a(0x66)
+        .store(0x8000)
+        .ld_a(1)
+        .store_io(0x4F)
+        .ld_a(0x55)
+        .store(0x8000)
+        .ld_a(AUTO_INCREMENT_FROM_START)
+        .store_io(0x68);
+    for byte in BG_COLOR_BYTES {
+        program = program.ld_a(byte).store_io(0x69);
+    }
+    program = program
+        .ld_a(AUTO_INCREMENT_FROM_START | OBJ_FIRST_BYTE)
+        .store_io(0x6A);
+    for byte in OBJ_COLOR_BYTES {
+        program = program.ld_a(byte).store_io(0x6B);
+    }
+    let mut gb = common::game_boy_with_model(program.rom(), Model::Cgb);
+
+    run_for(&mut gb, FRAME_T_CYCLES);
+
+    assert_eq!(gb.peek(0x8000), 0x55, "VBK selects bank 1");
+    assert_eq!(gb.vram_byte(0, 0), 0x66);
+    assert_eq!(gb.vram_byte(1, 0), 0x55);
+    let background = gb.background_palette_ram();
+    assert_eq!(background[..BG_COLOR_BYTES.len()], BG_COLOR_BYTES);
+    assert_eq!(background[BG_COLOR_BYTES.len()..][..2], [0xFF, 0x7F]);
+    let objects = gb.object_palette_ram();
+    assert_eq!(objects.len(), PALETTE_RAM_BYTES);
+    let first = usize::from(OBJ_FIRST_BYTE);
+    assert_eq!(
+        objects[first..first + OBJ_COLOR_BYTES.len()],
+        OBJ_COLOR_BYTES
+    );
+    assert_eq!(objects[0], 0);
 }

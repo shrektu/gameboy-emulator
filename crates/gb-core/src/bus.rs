@@ -8,7 +8,7 @@ use crate::dma::Dma;
 use crate::hdma::{Hdma, REG_HDMA1, REG_HDMA5};
 use crate::interrupts::{Interrupt, InterruptController};
 use crate::joypad::{Buttons, Joypad};
-use crate::model::{Model, WRAM_BANKS};
+use crate::model::{Model, PALETTE_RAM_BYTES, WRAM_BANKS};
 use crate::ppu::Ppu;
 use crate::serial::Serial;
 use crate::timer::Timer;
@@ -113,6 +113,18 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
 
     pub(crate) fn model(&self) -> Model {
         self.model
+    }
+
+    pub(crate) fn debug_vram(&self, bank: u8, offset: u16) -> u8 {
+        self.ppu.debug_vram(bank, offset)
+    }
+
+    pub(crate) fn debug_bg_palette(&self) -> [u8; PALETTE_RAM_BYTES] {
+        self.ppu.debug_bg_palette()
+    }
+
+    pub(crate) fn debug_obj_palette(&self) -> [u8; PALETTE_RAM_BYTES] {
+        self.ppu.debug_obj_palette()
     }
 
     pub(crate) fn t_cycles(&self) -> u64 {

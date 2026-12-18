@@ -2,7 +2,12 @@ use crate::cartridge::CartridgeHeader;
 
 pub(crate) const WRAM_BANKS: usize = if cfg!(feature = "cgb") { 8 } else { 2 };
 pub(crate) const VRAM_BANKS: usize = if cfg!(feature = "cgb") { 2 } else { 1 };
-pub(crate) const CRAM_BYTES: usize = if cfg!(feature = "cgb") { 64 } else { 1 };
+pub const PALETTE_RAM_BYTES: usize = 64;
+pub(crate) const CRAM_BYTES: usize = if cfg!(feature = "cgb") {
+    PALETTE_RAM_BYTES
+} else {
+    1
+};
 
 #[cfg(feature = "cgb")]
 const CGB_CARTRIDGE_MODEL: Model = Model::Cgb;

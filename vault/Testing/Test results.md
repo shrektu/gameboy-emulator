@@ -126,6 +126,10 @@ Not checked:
 - A real gamepad and the left stick were not tried.
 - Browsers other than Chromium were not reported as checked.
 
+## M11 (the Color in the debugger, PR 4 of 4)
+
+On `feature/m11-cgb-debugger` (2026-12-18, not merged): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo clippy -p gb-core --all-targets -- -D warnings` (with and without `--features cgb`), `cargo test --workspace`, `cargo test -p gb-core` and `cargo test -p gb-core --features cgb` pass; `gb-core` builds for the three cross targets with and without the feature. New tests: `video_debug_api_reads_both_vram_banks_and_the_palette_ram` (`tests/cgb.rs`), `video_debug_api_on_dmg_reads_bank_zero_and_empty_palette_ram` (`tests/debug_api.rs`, runs with and without the feature) and in `graphics/tests.rs` `color_background_and_window_match_the_rendered_frame`, `color_sprites_match_the_rendered_frame` and `cgb_acid2_tiles_show_bank_one_and_the_stable_rows_agree`. The viewer pictures of the synthetic Color scenes equal the rendered frame pixel for pixel; on `cgb-acid2` rows 7 to 39 agree and the rest differs because the ROM changes registers in the middle of the frame. `breakpoint_after_halt_stops_once` timed out once under load in `cargo test --workspace` and passed when run alone.
+
 ## M11 (CGB machine base, PR 1 of 4)
 
 On `feature/m11-cgb-core` (2026-12-17, merged as PR #12, merge `4faa526`): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass with and without `--features gb-core/cgb`; `gb-core` builds for `thumbv6m-none-eabi`, `thumbv8m.main-none-eabihf` and `wasm32-unknown-unknown`, each with and without `--features cgb`. With the feature blargg `cpu_instrs`, `instr_timing` and `mem_timing` pass on `Model::Cgb`. AGE speed-switch ROMs: one of six passes (`spsw-div-cgbBCE`), see [[Test suites]]. `size_of GameBoy<&[u8], &mut [u8]>`: 19,472 bytes without the feature, 52,240 with it. Speed was not measured.

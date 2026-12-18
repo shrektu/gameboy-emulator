@@ -1,6 +1,6 @@
 ---
 tags: [code, gb-desktop, debugger]
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # gb-desktop debugger overview
@@ -12,12 +12,13 @@ Added in M9, PR 2 of 3 ([[Roadmap]]); the graphics viewer is PR 3 of 3. How to u
 
 | File | Lines | Note |
 | --- | --- | --- |
-| `debugger/mod.rs` | 48 | `DebugSnapshot`, `DebugCommand`, `SharedSnapshot`, `MEMORY_SIZE` |
+| `debugger/mod.rs` | 52 | `DebugSnapshot`, `DebugCommand`, `SharedSnapshot`, `MEMORY_SIZE` |
+| `debugger/video.rs` | 34 | `VideoSnapshot`: model, both VRAM banks and both palette RAMs |
 | `debugger/control.rs` | 74 | [[gb-desktop debugger control module]]: stop rules on the emulator thread |
 | `debugger/disassembly.rs` | 240 | [[gb-desktop debugger disassembly module]]: pure decoding over a byte source |
 | `debugger/hex.rs` | 33 | lenient hex parsing and the "Go to" field |
 | `debugger/window.rs` | 189 | [[gb-desktop debugger window module]]: viewport, toolbar, shortcuts, tabs, breakpoint set |
-| `debugger/graphics/` | 9 files + tests | [[gb-desktop debugger graphics module]]: tiles, background, window and sprites from the snapshot |
+| `debugger/graphics/` | 11 files + tests | [[gb-desktop debugger graphics module]]: tiles, background, window and sprites from the snapshot |
 | `debugger/registers.rs`, `breakpoints.rs`, `code_view.rs`, `memory_view.rs` | 39, 31, 187, 66 | one panel each |
 | `debugger/session_tests.rs` | 135 | integration tests through `EmulatorHandle` ([[Test suites]]) |
 | `session/debug.rs` | 82 | `impl Session`: applies `DebugCommand` on the emulator thread ([[gb-desktop session module]]) |
@@ -38,7 +39,7 @@ graph LR
     snap -->|read each UI frame| win
 ```
 
-- `DebugSnapshot` is a `CpuSnapshot` plus all 65,536 bytes read with `GameBoy::peek` ([[machine module]]). The window
+- `DebugSnapshot` is a `CpuSnapshot`, all 65,536 bytes read with `GameBoy::peek` and a `VideoSnapshot` (model, VRAM bank 0 and 1, both palette RAMs, 16,512 bytes) read with `vram_byte`, `background_palette_ram` and `object_palette_ram` ([[machine module]]). The window
   never reads the live machine.
 - The thread publishes only while a debugger is attached: on `Attach`, after every finished frame, after every `Step`
   or `RunFrame`, and when the session changes to paused. Detach clears it.

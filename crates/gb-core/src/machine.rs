@@ -7,7 +7,7 @@ use crate::cpu::Cpu;
 use crate::cpu::registers::Flags;
 use crate::debug::{CpuSnapshot, RunOutcome};
 use crate::joypad::Buttons;
-use crate::model::Model;
+use crate::model::{Model, PALETTE_RAM_BYTES};
 use crate::video::{Pixel, SCREEN_WIDTH, VideoSink};
 
 const T_CYCLES_PER_FRAME: u32 = 70_224;
@@ -93,6 +93,18 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
 
     pub fn peek(&self, address: u16) -> u8 {
         self.bus.peek(address)
+    }
+
+    pub fn vram_byte(&self, bank: u8, offset: u16) -> u8 {
+        self.bus.debug_vram(bank, offset)
+    }
+
+    pub fn background_palette_ram(&self) -> [u8; PALETTE_RAM_BYTES] {
+        self.bus.debug_bg_palette()
+    }
+
+    pub fn object_palette_ram(&self) -> [u8; PALETTE_RAM_BYTES] {
+        self.bus.debug_obj_palette()
     }
 
     fn deliver_ready_line<V: VideoSink>(&mut self, video: Option<&mut V>) {
