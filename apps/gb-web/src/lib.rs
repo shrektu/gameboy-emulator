@@ -315,15 +315,7 @@ impl Emulator {
 
     #[wasm_bindgen(js_name = batterySnapshot)]
     pub fn battery_snapshot(&mut self, unix_secs: f64) -> Option<Vec<u8>> {
-        if !self.has_battery() {
-            return None;
-        }
-        self.sync_paused_rtc(unix_to_duration(unix_secs));
-        Some(encode(
-            self.gb.cartridge_ram(),
-            self.gb.rtc(),
-            unix_to_timestamp(unix_secs),
-        ))
+        self.export_save(unix_secs)
     }
 
     #[wasm_bindgen(js_name = batteryBackup)]
@@ -578,10 +570,9 @@ mod tests {
             + u64::from(rtc.state.hours) * 3600;
         assert_eq!(total_secs, EXPECTED_SECONDS_ADVANCE);
 
-        let other_mode = machine(true);
+        let mut other_mode = machine(true);
         assert!(other_mode.check_state(&state).is_err());
         assert!(target.check_state(&state).is_ok());
-        let mut other_mode = other_mode;
         let refused = other_mode.load_state(&state, 0.0, UNIX_START);
         assert!(
             refused

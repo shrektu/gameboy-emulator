@@ -39,9 +39,12 @@ async function read(key: string): Promise<Uint8Array | undefined> {
   return data ? new Uint8Array(data) : undefined;
 }
 
-function queuedWrite(key: string, data: Uint8Array): Promise<void> {
-  const next = writeQueue.then(() => set(key, data));
-  writeQueue = next.catch(() => undefined);
+function enqueue<T>(task: () => Promise<T>): Promise<T> {
+  const next = writeQueue.then(task);
+  writeQueue = next.then(
+    () => undefined,
+    () => undefined,
+  );
   return next;
 }
 
@@ -50,7 +53,7 @@ export function loadSave(romHash: string): Promise<Uint8Array | undefined> {
 }
 
 export function storeSave(romHash: string, data: Uint8Array): Promise<void> {
-  return queuedWrite(saveKey(romHash), data);
+  return enqueue(() => set(saveKey(romHash), data));
 }
 
 export function whenWritesSettled(): Promise<void> {
@@ -79,7 +82,7 @@ export function addBackup(
   entry: BackupEntry,
   isDuplicate: (newest: Uint8Array) => boolean,
 ): Promise<void> {
-  const next = writeQueue.then(async () => {
+  return enqueue(async () => {
     const list = await readBackups(romHash);
     const newest = list[0];
     if (newest && isDuplicate(newest.data)) {
@@ -87,8 +90,6 @@ export function addBackup(
     }
     await set(beforeLoadKey(romHash), [entry, ...list].slice(0, BACKUP_COUNT));
   });
-  writeQueue = next.catch(() => undefined);
-  return next;
 }
 
 export interface BackupSwap {
@@ -102,7 +103,7 @@ function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
 }
 
 export function swapBackup(romHash: string, swap: BackupSwap): Promise<BackupEntry[]> {
-  const next = writeQueue.then(async () => {
+  return enqueue(async () => {
     const list = await readBackups(romHash);
     const position = list.findIndex(
       (entry) => entry.madeAt === swap.chosen.madeAt && sameBytes(entry.data, swap.chosen.data),
@@ -120,8 +121,6 @@ export function swapBackup(romHash: string, swap: BackupSwap): Promise<BackupEnt
     ]);
     return merged;
   });
-  writeQueue = next.catch(() => undefined);
-  return next;
 }
 
 export async function loadSlot(romHash: string, slot: SlotNumber): Promise<Uint8Array | undefined> {
@@ -130,5 +129,5 @@ export async function loadSlot(romHash: string, slot: SlotNumber): Promise<Uint8
 }
 
 export function storeSlot(romHash: string, slot: SlotNumber, data: Uint8Array): Promise<void> {
-  return queuedWrite(slotKey(romHash, slot), data);
+  return enqueue(() => set(slotKey(romHash, slot), data));
 }

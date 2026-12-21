@@ -264,3 +264,17 @@ On `feature/save-state-slots` (2026-12-18, from master `9d043dc`): `cargo fmt --
 | `gb-desktop` tests | 17 pass (2 new: the slot test through `EmulatorHandle` and `backups_rotate_to_three_newest_first_and_skip_a_repeat`) |
 | `gb-web` tests | 5 pass (1 new: `state_slot_round_trip_through_the_exported_api`) |
 | Menus, F2 and F4, notice in the menu bar, page controls, audio drain, picture after a load while paused, debugger after a load | not run: no window or browser was opened in this change |
+
+Final results of the branch (2026-12-21):
+
+| Check | Result |
+| --- | --- |
+| verify script | 20/20 OK: fmt, clippy for the workspace and gb-core in 4 feature sets, workspace tests, gb-core tests in 4 feature sets, cross builds thumbv6m, thumbv8m.main and wasm32 in 3 configs |
+| web job | passes |
+| aislop | 100 |
+| dupehound | no new clusters in the tree; `check --diff` reports two moved bodies, not copies: `save_path` to `sibling_path`, `battery_snapshot` to `export_save` |
+| Headless Chromium, slots | F2, F4, F2 then F4 at once, an empty slot, a load while paused, a reload |
+| Headless Chromium, restore | a swap with [3,2,1] and current 9 gives [9,2,1], then restoring 3 gives [3,9,2]; a double click and two buttons at once keep the first status; restoring the current save is refused; three F4 on a damaged state leave the backups unchanged |
+| Desktop window on Xvfb | Shift+F2/F4 ignored, a held F4 loads once, a paused load shows the picture and stays paused, the notice sits in the menu bar |
+| Desktop backups | a damaged state three times leaves [3,2,1]; a gap at rank 2 fills without dropping rank 3 |
+| Reviews | Opus PASS in rounds 4 and 5 (Codex was out of its spend limit) |

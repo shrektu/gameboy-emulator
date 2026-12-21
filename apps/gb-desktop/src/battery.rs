@@ -67,12 +67,14 @@ pub fn rotate_backup(save_path: &Path, encoded: &[u8], ram: &[u8]) -> io::Result
     store(&incoming, encoded)?;
     let first_free = (1..=BACKUP_COUNT).find(|&rank| !before_load_path(save_path, rank).exists());
     for rank in (1..first_free.unwrap_or(BACKUP_COUNT)).rev() {
-        match fs::rename(
+        let moved = fs::rename(
             before_load_path(save_path, rank),
             before_load_path(save_path, rank + 1),
-        ) {
-            Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
-            _ => {}
+        );
+        if let Err(err) = moved
+            && err.kind() != io::ErrorKind::NotFound
+        {
+            return Err(err);
         }
     }
     fs::rename(&incoming, &newest)

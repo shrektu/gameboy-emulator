@@ -90,7 +90,7 @@ let loadGeneration = 0;
 let sessionBusy = false;
 let saveFailureShown = false;
 let activeSlot: SlotNumber = 1;
-let slotTimes: Array<number | undefined> = SLOT_NUMBERS.map(() => undefined);
+let slotTimes = emptySlotTimes();
 let backups: BackupEntry[] = [];
 let restoreBusy = false;
 let sessionQueue: Promise<void> = Promise.resolve();
@@ -171,6 +171,10 @@ function updateControls(hasBattery: boolean): void {
   pauseBtn.textContent = userPaused ? "Resume" : "Pause";
 }
 
+function emptySlotTimes(): Array<number | undefined> {
+  return SLOT_NUMBERS.map(() => undefined);
+}
+
 function slotIndex(slot: SlotNumber): number {
   return slot - 1;
 }
@@ -212,7 +216,7 @@ async function refreshSlotState(target: StateTarget): Promise<void> {
     if (emulator !== target.emu) {
       return;
     }
-    slotTimes = SLOT_NUMBERS.map(() => undefined);
+    slotTimes = emptySlotTimes();
     backups = [];
   }
   renderSlots();
@@ -502,24 +506,11 @@ async function loadRomFile(file: File, myGen: number): Promise<void> {
   currentRomHash = game.romHash;
   currentColorize = colorize;
   userPaused = false;
-  slotTimes = SLOT_NUMBERS.map(() => undefined);
+  slotTimes = emptySlotTimes();
   backups = [];
   game.emu.setAudioActive(false);
   updateControls(game.emu.hasBattery());
   installEmulator(game.emu, game.warning);
-}
-
-async function replaceSave(
-  saveBytes: Uint8Array,
-  target: ImportTarget,
-  note: string,
-): Promise<void> {
-  await whenWritesSettled();
-  const sampleRate = await audio.init().catch(() => DEFAULT_SAMPLE_RATE);
-  const nextEmu = createEmulator(target.rom, saveBytes, sampleRate, target.colorize);
-  await storeSave(target.hash, saveBytes);
-  nextEmu.setAudioActive(audio.isRunning());
-  installEmulator(nextEmu, note);
 }
 
 async function importSave(file: File, target: ImportTarget): Promise<void> {
@@ -529,15 +520,23 @@ async function importSave(file: File, target: ImportTarget): Promise<void> {
   }
   try {
     const saveBytes = new Uint8Array(await file.arrayBuffer());
-    await replaceSave(saveBytes, target, " (imported save)");
+    await whenWritesSettled();
+    const sampleRate = await audio.init().catch(() => DEFAULT_SAMPLE_RATE);
+    const nextEmu = createEmulator(target.rom, saveBytes, sampleRate, target.colorize);
+    await storeSave(target.hash, saveBytes);
+    nextEmu.setAudioActive(audio.isRunning());
+    installEmulator(nextEmu, " (imported save)");
   } catch (err) {
     setStatus(`Import failed: ${String(err)}`);
   }
 }
 
+function backupEntry(data: Uint8Array): BackupEntry {
+  return { madeAt: unixSecsNow(), data };
+}
+
 async function keepCurrentSave(target: StateTarget, snapshot: Uint8Array): Promise<void> {
-  const entry: BackupEntry = { madeAt: unixSecsNow(), data: snapshot };
-  await addBackup(target.hash, entry, (newest) => target.emu.matchesBackup(newest));
+  await addBackup(target.hash, backupEntry(snapshot), (newest) => target.emu.matchesBackup(newest));
   backups = await loadBackups(target.hash);
 }
 
@@ -568,10 +567,9 @@ async function restoreBackup(target: ImportTarget, index: number): Promise<void>
       setStatus("Restore cancelled: another ROM was loaded");
       return;
     }
-    const current: BackupEntry = { madeAt: unixSecsNow(), data: snapshot };
     backups = await swapBackup(target.hash, {
       chosen,
-      current,
+      current: backupEntry(snapshot),
       isCurrent: (saved) => target.emu.matchesBackup(saved),
     });
     nextEmu.setAudioActive(audio.isRunning());
@@ -593,17 +591,18 @@ function currentImportTarget(): ImportTarget | null {
   };
 }
 
-function currentStateTarget(): StateTarget | null {
-  return emulator && currentRomHash ? { emu: emulator, hash: currentRomHash } : null;
+function idleStateTarget(): StateTarget | null {
+  const target = emulator && currentRomHash ? { emu: emulator, hash: currentRomHash } : null;
+  if (target && sessionBusy) {
+    setStatus(BUSY_TEXT);
+    return null;
+  }
+  return target;
 }
 
 async function saveSlot(): Promise<void> {
-  const target = currentStateTarget();
+  const target = idleStateTarget();
   if (!target) {
-    return;
-  }
-  if (sessionBusy) {
-    setStatus(BUSY_TEXT);
     return;
   }
   const slot = activeSlot;
@@ -655,12 +654,8 @@ async function applySlot(target: StateTarget, slot: SlotNumber): Promise<void> {
 }
 
 function loadActiveSlot(): void {
-  const target = currentStateTarget();
+  const target = idleStateTarget();
   if (!target) {
-    return;
-  }
-  if (sessionBusy) {
-    setStatus(BUSY_TEXT);
     return;
   }
   const slot = activeSlot;
@@ -692,10 +687,11 @@ loadBtn.addEventListener("click", (event) => {
 
 importBtn.addEventListener("click", (event) => {
   blurOnPointerClick(importBtn, event);
-  if (!emulator || !currentRom || !currentRomHash) {
+  const target = currentImportTarget();
+  if (!target) {
     return;
   }
-  pendingImportTarget = currentImportTarget();
+  pendingImportTarget = target;
   saveInput.click();
 });
 

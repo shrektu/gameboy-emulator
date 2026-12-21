@@ -31,12 +31,12 @@ gets its own.
   its caller and does not block the next one.
 - `whenWritesSettled()`: waits for the writes requested so far; used before an import.
 - `backupSave(hash, data)`: writes the backup key directly (used for an unreadable save).
-- `loadBackups(hash)`, `addBackup(hash, entry, isDuplicate)`: the before-load list. `addBackup` runs inside the write queue (read, skip if the newest is a duplicate, prepend, keep `BACKUP_COUNT` = 3). `swapBackup(hash, { chosen, current, isCurrent })` runs inside the queue: it finds `chosen` by time and bytes (an error when it is gone), removes it, puts `current` in front unless a remaining entry `isCurrent`, and writes the battery save and the list in one `setMany` transaction. `loadSlot` and `loadBackups` wait for the queue first, so they never read an older value than a write that was already requested.
+- `loadBackups(hash)`, `addBackup(hash, entry, isDuplicate)`: the before-load list. `addBackup` runs inside the write queue (read, skip if the newest is a duplicate, prepend, keep `BACKUP_COUNT` = 3). `swapBackup(hash, { chosen, current, isCurrent })` runs inside the queue: it finds `chosen` by time and bytes (an error when it is gone), removes it, puts `current` in front unless a remaining entry `isCurrent`, and writes the battery save and the list in one `setMany` transaction and returns the list it wrote. `loadSlot` and `loadBackups` wait for the queue first, so they never read an older value than a write that was already requested.
 - `loadSlot(hash, slot)`, `storeSlot(hash, slot, data)`: the state slots, through the same queue; `SlotNumber` is the type `1 | 2 | 3 | 4` and `SLOT_NUMBERS` lists them.
 
 ## Known gaps
 
 - Two tabs running the same ROM are not coordinated: both write the same key and the last write wins.
-- A second unreadable save overwrites the first `.bak`, and the oldest before-load copy drops out when a fourth is added. The page restores it with Restore backup; there is no button to download it.
+- A second unreadable save overwrites the first `.bak`, and the oldest before-load copy drops out when a fourth is added. The page restores one with the Backup 1 to 3 buttons; there is no button to download it.
 - The browser can delete the data, for example when the user clears site data. Export is the only way to keep a copy
   elsewhere. Saves belong to one address: the development server and a deployed page do not share them.

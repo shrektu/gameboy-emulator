@@ -45,13 +45,13 @@ impl Session {
     }
 
     fn keep_battery_backup(&mut self) -> Result<(), SlotFailure> {
-        if self.battery.is_none() || !self.backup_rule.needs_backup(self.gb.cartridge_ram()) {
-            return Ok(());
-        }
-        self.pause.sync_rtc(self.origin.elapsed(), &mut self.gb);
         let Some(battery) = self.battery.as_mut() else {
             return Ok(());
         };
+        if !self.backup_rule.needs_backup(self.gb.cartridge_ram()) {
+            return Ok(());
+        }
+        self.pause.sync_rtc(self.origin.elapsed(), &mut self.gb);
         battery.save_if_dirty(&self.gb, self.origin);
         battery.write_backup(&self.gb).map_err(SlotFailure::Backup)
     }
