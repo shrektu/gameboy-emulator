@@ -160,7 +160,7 @@ different target with different profiles. It depends on `gb-core` by path.
 ### Save states
 
 - The `save-state` cargo feature (off by default) adds `GameBoy::save_state(&self, out: &mut [u8]) -> Result<usize, StateError>`
-  (bytes written), `GameBoy::load_state(&mut self, data: &[u8]) -> Result<(), StateError>`, the constant `MAX_STATE_BYTES`
+  (bytes written), `GameBoy::load_state(&mut self, data: &[u8]) -> Result<(), StateError>`, `GameBoy::check_state(&self, data: &[u8]) -> Result<(), StateError>` (the same validation as `load_state`, which uses it, without changing the machine, so a host can refuse a state before it changes anything else, for example before it writes a battery backup), the constant `MAX_STATE_BYTES`
   (a buffer of that size always suffices) and `StateError`. The feature enables the optional dependencies `serde` (derive, no
   `std`), `postcard` 1.1.3, `serde-big-array` and `crc` 3 (CRC-32/ISO-HDLC, default features off); all four build for `thumbv6m-none-eabi` without an allocator. Without the
   feature the core compiles to what it was and keeps `bitflags` as its only dependency.
@@ -229,7 +229,7 @@ different target with different profiles. It depends on `gb-core` by path.
   the cartridge RAM and the clock with the values of the moment of the save, so a host that keeps battery saves should write
   them from the loaded machine as usual (the next autosave) and should not add the wall-clock time since the original save to
   the clock again; if it wants the clock to follow the wall clock, it calls `advance_rtc` once with the time since the state was
-  made.
+  made. The hosts do this through `gb_host::slot` (see gb-host).
 
 ### Behaviour on bad input
 
@@ -248,6 +248,9 @@ and does no I/O and reads no clock: every function that needs the time takes it 
 | `save` | `encode` and `decode` for the `.sav` format: cartridge RAM, plus the 48-byte clock footer for RTC cartridges |
 | `autosave` | `AutoSave` decides when a save is due: it checks every 2 s whether the RAM changed, and is due every 60 s for a cartridge with a clock |
 | `clock` | `PauseState` adds the time spent paused to the cartridge clock; `restore_rtc` adds the time since the save |
+| `slot` | One save state slot: `Slot` (1 to 4, a type and not an integer), the slot file (magic `GBSL`, the Unix time of saving as u64 LE, then the core state), `capture` and `apply`. `apply` loads the state, runs two frames with no audio so that the picture is a complete one of the loaded machine, loads the state again, and advances the cartridge clock by the time since the state was made (`restore_rtc`; a clock that went backwards adds nothing). A damaged or foreign file is a `SlotError` with the core's message, never a panic |
+| `backup` | `BackupRule`: whether the battery save has to be kept as a backup before a load replaces the cartridge RAM; the first load always does, a later one only when the RAM differs from the last loaded one and at least a minute of emulated time has run since that load (the hosts report the cycles they emulate with `ran`; paused time adds none). `BACKUP_COUNT` (3) is the number of copies a host keeps; `same_ram` tells a copy that is the newest already |
+| `age` | `age_text`: "just now", "3 min ago", "2 h ago", "2 days ago" for a slot |
 | `frame` | `RgbaVideoSink` collects a frame as RGBA8888; `render_until` runs the core with a stop callback and `render_frame` is the same call that never stops; a frame that finishes with no line delivered (LCD off) becomes white, and a stop in the middle of a frame keeps the lines drawn so far |
 
 ## Dependency rules
@@ -283,6 +286,23 @@ and does no I/O and reads no clock: every function that needs the time takes it 
 The emulator thread (`apps/gb-desktop/src/session.rs`) owns the machine and the pause state. The UI talks to it
 through `EmulatorHandle` in `emulator.rs`, which sends commands over a channel and reads the shared frame buffer.
 The debugger drives the machine through `run_until` on that thread.
+
+State slots (`slots.rs`, `session/slots.rs`). `Command::SaveState` and `Command::LoadState` travel over the same channel and run
+on the emulator thread between frames. A slot is the file `<rom stem>.ss1` to `.ss4` next to the ROM, written with the
+temporary-file-and-rename code of `battery.rs`. The result of each command is a `Notice` in a mailbox that the window takes
+on its next frame (the battery warning panel is not used because the autosave clears it); F2 and F4 are handled in the main
+window, the debugger window keeps F5, F10 and F11. Flow of a load:
+
+1. Read the file and check its magic; an empty or foreign slot ends here with a message. Then `slot::check` (`GameBoy::check_state`) validates the state; a refused state ends here, so refused loads never touch the backups. The order is check, backup, apply.
+2. If the cartridge has a battery save and `BackupRule` says the RAM is progress, bring the clock up to date, write the
+   `.sav`, then write the RAM and the clock to `<rom stem>.sav.before-load`, after rotating the older copies one place down, only those below the first free place, so a free place is filled before the oldest copy is replaced (`.before-load.2` and `.3`) (the new copy is written to a temporary name first and the renames run oldest first, so a failure never leaves fewer good copies; a copy identical to the newest is skipped); a failure refuses the load.
+3. `slot::apply` loads the state (the core validates it first, so a rejected state leaves the machine unchanged), renders two
+   frames with no audio (the first finishes a frame saved midway, the second draws a whole picture), loads it again and advances the clock by the time since the state was saved.
+4. The thread re-applies the buttons the window holds, drains the audio ring (muted until it is empty, at most 250 ms),
+   restarts the pause clock at the load time (so the time before the load is not added again on resume), drops the debugger's
+   goal, resynchronises it and publishes a snapshot and the frame, and resets the pacing deadline. Paused stays paused.
+
+The `.sav` follows the loaded machine through the normal autosave. The notice is drawn right-aligned and truncated at the right end of the menu bar, so it covers no part of the picture. F2 and F4 count only a key press that is not a repeat and carries no modifier. Slot files are written on the emulator thread in command order, so a load never reads an older file than a save that came before it. The load backup has its own name, `.sav.before-load`, so it never replaces a save the battery code moved aside as `.sav.bak` because it was unreadable.
 
 The debugger (`apps/gb-desktop/src/debugger/`) is split by who runs the code:
 
@@ -355,6 +375,13 @@ decoded 0xCA wrongly, and `egui_memory_editor` targets an older egui than 0.38, 
 - **Saves.** Battery saves live in IndexedDB under the SHA-256 of the ROM. Stored, exported and imported data use
   the `gb-host` format, so the files are interchangeable with the desktop `.sav`. A stored save that cannot be
   decoded is copied to a backup key before the game starts with empty RAM.
+- **State slots.** `Emulator.saveState(unixSecs)` returns the slot file, `batteryBackup(unixSecs)` the battery save to keep
+  (or nothing, by `BackupRule`; the hosts feed it the cycles they emulate), `batterySnapshot` the same without the rule, `matchesBackup` whether a stored copy is the current RAM and `loadState(bytes, nowMs, unixSecs)` runs `slot::apply` and then clears the audio, restarts
+  the pause clock and resets the pacing deadline; `slotSavedAt` and `slotAgeText` serve the page. The page stores slots in
+  IndexedDB under `state:<rom hash>:<slot>` and the last three backups (newest first, each with the time it was made) under `save:<rom hash>.before-load` (the key `save:<rom hash>.bak` stays for unreadable saves), through the same serialised write queue as the battery
+  saves. A save goes to the key of the ROM that was loaded when it started, so a ROM change in the middle cannot mix games.
+  A load runs as an exclusive session operation: it checks the state with `checkState` (before anything is written), then waits for queued writes, flushes the battery save, adds the backup (a failure refuses the
+  load), loads the state and draws the frame. The buttons **Backup 1** to **3** (after the label "Restore save:") restore one copy as a swap: the chosen backup is read and compared with the current save (identical: nothing changes and the status says so), the current save is flushed and read, the emulator for the chosen save is created (a save the core refuses stops everything here), and then, inside the write queue, the chosen entry (found again by its time and bytes) leaves the list, the current save enters at the front unless an entry that stays already holds it, and the battery save and the list are written together with `setMany`. The list never has to evict; then the game restarts like an import. Every reader of slots and backups waits for the write queue first, so F2 followed quickly by F4 loads the new state. The ROM hash is now computed for every ROM, not only for those with a battery.
 - **Hidden tab.** When the page is hidden, emulation pauses and the save is written. Saving on `pagehide` is best
   effort: the browser may end the page before the write finishes.
 - **Secure context.** The page refuses to start outside HTTPS or `localhost`, because AudioWorklet and
@@ -372,6 +399,10 @@ decoded 0xCA wrongly, and `egui_memory_editor` targets an older egui than 0.38, 
 - The debugger is tested through `EmulatorHandle` with a small ROM built in memory (breakpoint, step, step over, detach,
   a breakpoint after HALT); the disassembly lengths are compared with the core, and `render_until` is compared with
   `render_frame` in `gb-host`. The graphics decoding is compared with the pixels of the rendered frame (see above). The window itself has no automated test.
+- State slots: `gb-host` tests the slot file (round trip, the clock advanced by the elapsed time, damaged and foreign files)
+  the backup rule (first load, a quick second load with changed RAM, a load after a minute) and a complete preview picture for a state saved mid-frame; the desktop test drives `EmulatorHandle` (save to a slot, progress, load, the `.sav.before-load` and the later
+  `.sav`, three backup files rotating, and a refused load that changes nothing); `gb-web` has one test of save, load, backup and the colour-mode refusal
+  through the exported API. The menus, the keys and the page controls have no automated test.
 - `gb-host` and `gb-web` are tested natively with ROMs built in memory; their tests pass the time in as plain
   numbers. The page has no automated tests.
 - Save states are tested through `GameBoy::save_state` and `load_state` (`crates/gb-core/tests/save_state.rs`, only with the `save-state` feature): a machine that continues after a load behaves like the original on real test ROMs, a rejected state leaves the machine unchanged, and damaged or hostile states are rejected or run without a panic.

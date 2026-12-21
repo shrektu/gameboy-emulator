@@ -37,7 +37,7 @@ promises never to panic. The load must leave the machine untouched when it fails
 - Header checks run before the payload is read, in the order magic, version, colour mode, memory layout, RAM length, ROM
   identifier, so each problem is reported as itself and not as `Damaged`.
 - The load is a first pass that decodes and validates the small state (about 3 KiB) and checks the byte runs for length, and a
-  second pass that assigns and copies and cannot fail. The big memories are never decoded into a temporary. Validation is one
+  second pass that assigns and copies and cannot fail. The first pass is also public as `GameBoy::check_state`, so a host can refuse a state before it does anything that cannot be undone (a battery backup). The big memories are never decoded into a temporary. Validation is one
   `is_valid` per module; values fixed by the model or the ROM are compared with the running machine.
 - Not saved: the ROM, `ModelSpec` values, the sample rate and the filter coefficient derived from it, the APU's pending
   samples. Pending samples exist only after `step`; `run_frame`, `skip_frame` and `run_until` hand them over before they
@@ -53,5 +53,7 @@ promises never to panic. The load must leave the machine untouched when it fails
   version bump ([[state module]]).
 - The PPU is split into `Ppu { vram, state }` so decoding never builds the VRAM.
 - Hosts decide what a load means for the battery save and the clock: the state carries the cartridge RAM and the RTC of the
-  moment of the save ([[RTC]]).
+  moment of the save ([[RTC]]). Both hosts do it the same way through `gb_host::slot` (PR 2 of 3): the slot file adds the Unix
+  time of saving, the clock is advanced by the time since then, and the battery save is kept as a backup before a load
+  replaces the RAM, unless the RAM is the one the last load produced.
 - The fuzz campaigns that back the "never panics" rule run outside the repository; the test suite keeps a small version.

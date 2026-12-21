@@ -1,6 +1,6 @@
 ---
 tags: [code, gb-desktop, host, desktop]
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # gb-desktop overview
@@ -24,12 +24,13 @@ covers the browser; the desktop stack is in `docs/ARCHITECTURE.md`.
 | `src/main.rs` | 30 | entry point: first command-line argument is an optional ROM path; opens a window sized for 4x scale |
 | `src/app.rs` | 249 | [[gb-desktop app module]]: window, menus, texture, drag-and-drop, the debugger window's lifecycle |
 | `src/emulator.rs` | 299 | [[gb-desktop emulator module]]: `EmulatorHandle` and the start-up code |
-| `src/session.rs` | 411 | [[gb-desktop session module]]: the emulation thread, commands, pacing, battery and audio state |
+| `src/session.rs` | 456 | [[gb-desktop session module]]: the emulation thread, commands, pacing, battery and audio state |
 | `src/session/debug.rs` | 82 | `impl Session`: the debugger commands ([[gb-desktop debugger overview]]) |
 | `src/debugger/` | 10 files and `graphics/` | the debugger window, stop rules, disassembly and graphics viewer ([[gb-desktop debugger overview]], [[gb-desktop debugger graphics module]]) |
 | `src/audio.rs` | 271 | [[gb-desktop audio module]]: cpal output and ring buffer |
 | `src/input.rs` | 99 | [[gb-desktop input module]]: keyboard and gamepad to `Buttons` |
-| `src/battery.rs` | 211 | [[gb-desktop battery module]]: `.sav` files |
+| `src/battery.rs` | 219 | [[gb-desktop battery module]]: `.sav` files |
+| `src/slots.rs` | 100 | [[gb-desktop slots module]]: the four save state files, the notice mailbox |
 | `src/test_support.rs` | 14 | test only: `unique_temp_dir` |
 
 Run: `cargo run --release -p gb-desktop -- path/to/rom.gb` (README).

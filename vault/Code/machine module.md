@@ -121,5 +121,5 @@ Known gaps added: with the feature on, a Dmg-model machine still allocates the C
 ## Save states (feature `save-state`)
 
 `machine/state.rs` adds `GameBoy::save_state(&self, out) -> Result<usize, StateError>` and
-`GameBoy::load_state(&mut self, data) -> Result<(), StateError>`. The CPU and `frame_cycles` are part of the state; the rest comes
+`GameBoy::load_state(&mut self, data) -> Result<(), StateError>` and `GameBoy::check_state(&self, data) -> Result<(), StateError>` (the same validation, no change to the machine). The CPU and `frame_cycles` are part of the state; the rest comes
 from `SystemBus::parts` and goes back through `SystemBus::restore_parts` and `restore_bulk`. See [[state module]].

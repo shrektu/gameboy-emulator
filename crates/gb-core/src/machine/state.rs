@@ -7,6 +7,11 @@ use crate::state::header::{CRC_BYTES, HEADER_BYTES, Header, RomId, memory_layout
 use crate::state::parts::{Parts, PartsRef};
 use crate::state::{StateError, checksum};
 
+struct Decoded<'a> {
+    parts: Parts,
+    bulk: &'a [u8],
+}
+
 impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
     pub fn save_state(&self, out: &mut [u8]) -> Result<usize, StateError> {
         let parts = self.parts();
@@ -22,7 +27,20 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
         Ok(total)
     }
 
+    pub fn check_state(&self, data: &[u8]) -> Result<(), StateError> {
+        self.decode_state(data).map(|_| ())
+    }
+
     pub fn load_state(&mut self, data: &[u8]) -> Result<(), StateError> {
+        let Decoded { parts, bulk } = self.decode_state(data)?;
+        self.cpu = parts.cpu;
+        self.frame_cycles = parts.frame_cycles;
+        self.bus.restore_parts(parts.bus);
+        self.bus.restore_bulk(bulk);
+        Ok(())
+    }
+
+    fn decode_state<'a>(&self, data: &'a [u8]) -> Result<Decoded<'a>, StateError> {
         let header = Header::decode(data)?;
         self.check_header(&header)?;
         let (body, stored_crc) = split_checksum(data).ok_or(StateError::Damaged)?;
@@ -38,11 +56,7 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
         if bulk.len() != self.bus.bulk_len() || !self.is_valid_parts(&parts) {
             return Err(StateError::Damaged);
         }
-        self.cpu = parts.cpu;
-        self.frame_cycles = parts.frame_cycles;
-        self.bus.restore_parts(parts.bus);
-        self.bus.restore_bulk(bulk);
-        Ok(())
+        Ok(Decoded { parts, bulk })
     }
 
     fn parts(&self) -> PartsRef<'_> {

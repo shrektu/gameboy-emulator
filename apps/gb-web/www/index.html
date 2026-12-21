@@ -24,6 +24,35 @@
           Monochrome games in colour
         </label>
       </div>
+      <div class="toolbar" role="group" aria-label="Save states">
+        <div class="slots" role="group" aria-label="Save state slot">
+          <button class="slot-btn" data-slot="1" type="button" aria-pressed="true" disabled>
+            1
+          </button>
+          <button class="slot-btn" data-slot="2" type="button" aria-pressed="false" disabled>
+            2
+          </button>
+          <button class="slot-btn" data-slot="3" type="button" aria-pressed="false" disabled>
+            3
+          </button>
+          <button class="slot-btn" data-slot="4" type="button" aria-pressed="false" disabled>
+            4
+          </button>
+        </div>
+        <button id="state-save-btn" type="button" title="Save state (F2)" disabled>
+          Save state
+        </button>
+        <button id="state-load-btn" type="button" title="Load state (F4)" disabled>
+          Load state
+        </button>
+        <span id="slot-age" class="slot-age"></span>
+        <div class="slots backup-group" role="group" aria-label="Restore a battery backup">
+          <span class="slot-label">Restore save:</span>
+          <button class="backup-btn" data-backup="0" type="button" disabled>Backup 1</button>
+          <button class="backup-btn" data-backup="1" type="button" disabled>Backup 2</button>
+          <button class="backup-btn" data-backup="2" type="button" disabled>Backup 3</button>
+        </div>
+      </div>
       <canvas id="screen" width="160" height="144"></canvas>
       <p id="status" class="status">Drop a .gb ROM or click Load ROM.</p>
     </main>

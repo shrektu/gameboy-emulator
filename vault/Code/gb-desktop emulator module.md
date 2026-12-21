@@ -1,11 +1,11 @@
 ---
 tags: [code, gb-desktop, threads]
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # gb-desktop emulator module
 
-Part of [[Home]]; see [[gb-desktop overview]]. File: `apps/gb-desktop/src/emulator.rs` (335 lines). Since M9 the thread itself is in [[gb-desktop session module]].
+Part of [[Home]]; see [[gb-desktop overview]]. File: `apps/gb-desktop/src/emulator.rs` (479 lines). Since M9 the thread itself is in [[gb-desktop session module]].
 
 ## Responsibility
 
@@ -80,6 +80,10 @@ the `.sav` again and checks that the saved clock advanced by the elapsed 3,605 s
 RAM and stores 0x42 and 0xBE at 0xA000 and 0xA001, then loops), starts the handle without a UI context, waits for
 the first non-zero frame (2 s timeout), stops, and checks the `.sav` is 8 KiB with those two bytes
 ([[Test suites]]).
+
+## State slots (M12, PR 2 of 3)
+
+`EmulatorHandle` keeps a `SlotFiles` (clone) and the notice mailbox, and offers `save_state(slot)`, `load_state(slot)` (send a command and return), `take_notice()` and `slot_times()`. `start` builds `SaveFiles { battery, slots }` for the session. The test `state_slots_restore_the_machine_and_keep_the_battery_backup` uses a ROM that writes 0x42 to RAM and then waits until the A button is held before it writes 0xBE: slot 1 is saved with 0x42, the game runs on to 0xBE (seen in the `.sav` after a pause), a garbage file in slot 3 is refused and leaves no `.sav.before-load`, loading slot 1 gives `.sav.before-load` with 0xBE and, after stop, a `.sav` with 0x42, and a second load of slot 1 keeps the backup at 0xBE. Details: [[gb-desktop session module]].
 
 ## Known gaps
 

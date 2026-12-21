@@ -68,3 +68,31 @@ button:disabled {
   font-size: 0.9rem;
   color: #b0b3b8;
 }
+
+.slots {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.backup-group {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.slot-btn[aria-pressed="true"] {
+  border-color: #8ab4f8;
+  background: #394457;
+}
+
+.slot-age {
+  align-self: center;
+  min-width: 9ch;
+  font-size: 0.9rem;
+  color: #b0b3b8;
+}
+
+.slot-label {
+  font-size: 0.9rem;
+  color: #b0b3b8;
+}

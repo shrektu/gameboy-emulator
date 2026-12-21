@@ -8,14 +8,14 @@ Status: M9. The DMG core passes dmg-acid2, the blargg screenshot, timing and `dm
 
 Game Boy Color (M11, done): both apps start a `.gbc` game in colour (the core's `cgb` feature is on there) with VRAM DMA, double speed and the Color's sound differences, `cgb-acid2` matches its reference picture and blargg `cgb_sound` passes. The desktop debugger's Graphics tab shows both VRAM banks, the CGB palettes and the tile attributes. The speed switch pauses only the CPU, for 0x8000 M-cycles of the new speed, and four of the six AGE `spsw-*` ROMs pass (`spsw-tima-cgbE` and `spsw-mode0` do not). A monochrome game runs grey on the Game Boy model by default; to see it as the Color shows it (the default compatibility palettes: green and blue background, light-red objects), tick "Monochrome games in colour" in the desktop app's Emulation menu or on the web page before loading the ROM (it applies to the next ROM and the running game is not restarted; the web page remembers the choice). The Color's per-title palettes are not available, so every game gets the same default palettes. The other known gaps are listed in the vault.
 
-Save states (M12, in progress): the core can save the whole machine into a byte buffer and load it back (`save-state` cargo feature of `gb-core`, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)); the apps do not use it yet.
+Save states (M12, in progress): the core can save the whole machine into a byte buffer and load it back (`save-state` cargo feature of `gb-core`, merged as PR #18, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)), and both apps offer four save state slots per game (see below). The link cable is still to come.
 
 ## Layout
 
 | Path | What | State |
 | --- | --- | --- |
 | `crates/gb-core` | emulation core (`no_std`, no allocator, no unsafe) | M7 |
-| `crates/gb-host` | code shared by the desktop and browser hosts: save format, autosave, pause clock, RGBA frame | M8 |
+| `crates/gb-host` | code shared by the desktop and browser hosts: save format, autosave, pause clock, RGBA frame, save state slots | M8 |
 | `apps/gb-desktop` | desktop app and debugger (eframe/egui, cpal, gilrs) | M7, debugger with graphics viewer M9 |
 | `apps/gb-web` | WebAssembly library and demo page (wasm-bindgen, TypeScript) | M8 |
 | `firmware/gb-console` | board-independent handheld firmware (Embassy, embedded-hal) | planned |
@@ -54,6 +54,17 @@ paused, while the debugger window has focus); a click on a disassembly line sets
 maps (with the visible area outlined) and the 40 sprites, read only, from the registers and memory of the last snapshot; it
 follows the running game and stays usable while paused.
 
+Save states: **Emulation > Save state** and **Emulation > Load state** list the four slots with the age of each save
+("3 min ago", "2 days ago") or "empty"; an empty slot cannot be loaded. Choosing a slot makes it the active one, and
+**F2** saves to and **F4** loads from the active slot (both work in the main window; the debugger window does not use
+them). A short message at the right end of the menu bar (shortened to fit, the full text on hover) says what happened or why it failed (for example a state of another game, or of
+a game run in colour while this one runs grey). A state is kept next to the ROM, like the battery save: `game.gb` gives
+`game.ss1` to `game.ss4`. A slot stores the wall-clock time of saving, so the clock of an MBC3 cartridge moves on by the
+time that has passed, as it does for a `.sav`. Loading while paused stays paused and shows the loaded picture; with the
+debugger open its views follow the loaded machine and the breakpoints stay.
+
+Before a load replaces the cartridge RAM, the current battery save is written and a copy is kept as `game.sav.before-load`: the first load after a ROM is opened always makes a backup; a later load makes one only when the RAM differs from the one the last load produced and the game has run for at least a minute since that load (paused time does not count). Three copies are kept, newest first (`.before-load`, `.before-load.2`, `.before-load.3`), and a copy identical to the newest is not added again. A state that is damaged or belongs to another game or mode is refused before the backup is made, and so is a load whose backup cannot be written. Copies fill free places first and the oldest is replaced only when all three exist. To get progress back, quit the app and rename one of them to `game.sav`. After a load the `.sav` follows the loaded game through the normal autosave. F2 and F4 act once per press and only without Ctrl, Alt, Shift or Meta.
+
 ## Browser page
 
 Needs the Rust toolchain from above, `wasm-pack` 0.15, Node (version in `apps/gb-web/www/.node-version`) and
@@ -79,6 +90,11 @@ Click **Load ROM** or drop a ROM file on the page. If the browser blocks sound a
 | B | Z | button 0 (bottom face button) |
 | Start | Enter | button 9 |
 | Select | Backspace | button 8 |
+
+Save states: the slot buttons 1 to 4 choose the active slot, **Save state** and **Load state** (keys **F2** and
+**F4**, only while a game is loaded) act on it, and the text beside them shows the age of the slot or "empty". A message
+in the status line reports success or the reason of a failure. States are kept in IndexedDB per ROM content and slot,
+like the battery saves. A load keeps the battery save it replaces in the last three backups (same rule as on the desktop: the first load after a ROM is opened always makes a backup; a later load makes one only when the RAM differs from the one the last load produced and the game has run for at least a minute since that load (paused time does not count)). The buttons after "Restore save:" (**Backup 1** to **Backup 3**) show the age of each backup and are enabled only when it exists. A click swaps: the chosen backup becomes the battery save and the game restarts, and the current battery save takes its place in the list, so no backup is lost (if the chosen backup already is the current save, nothing changes). A state that the core refuses is refused before any backup is made, on both hosts.
 
 Battery saves are kept in the browser (IndexedDB), one per ROM content. **Export save** downloads a `.sav` file
 that the desktop app can read: put it next to the ROM under the same name (`game.gb` and `game.sav`).

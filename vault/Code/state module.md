@@ -13,7 +13,7 @@ cargo feature.
 ## Responsibility
 
 Write the whole machine into a caller's byte buffer and read it back so that the run continues as if it had never stopped.
-No I/O, no clock, no allocation. The apps (slots, menu, IndexedDB) come in a later pull request of M12.
+No I/O, no clock, no allocation. The apps use it through `gb_host::slot` (four slots per game, PR 2 of 3; [[gb-host overview]], [[gb-desktop slots module]], [[gb-web main module]]); the link cable is PR 3.
 
 ## Public API
 
@@ -26,6 +26,7 @@ pub enum StateError {
 impl GameBoy<R, S> {
     pub fn save_state(&self, out: &mut [u8]) -> Result<usize, StateError>;
     pub fn load_state(&mut self, data: &[u8]) -> Result<(), StateError>;
+    pub fn check_state(&self, data: &[u8]) -> Result<(), StateError>;
 }
 ```
 
@@ -48,7 +49,7 @@ checksum: 181 915 bytes with the `cgb` feature. `StateError` has a `Display` tex
   coefficient, the APU's sample buffer and `render_enabled`. `Apu::restore` keeps the live rate and drops the buffer.
 - `bits.rs` serializes `bitflags` types as their byte and refuses unknown bits (`Registers::f`, `Buttons`).
 - `mod.rs` holds `checksum`, the `crc` crate's CRC-32/ISO-HDLC with its default one-KiB table: the ROM identifier and the file checksum use it. The crate's `Table<16>` variant is 4 to 5 times faster (8 MiB in 3.4 ms against 17 ms) for 16 KiB of flash instead of 1 KiB; not used.
-- `GameBoy::load_state` order: header (`Header::decode`), header against the machine (`check_header`), checksum, payload
+- `GameBoy::check_state` is the whole first pass of `load_state` (`decode_state`: it returns the decoded parts and the byte runs, which `load_state` then commits) and changes nothing. `GameBoy::load_state` order: header (`Header::decode`), header against the machine (`check_header`), checksum, payload
   decode, `is_valid_parts`, length of the byte runs, then the infallible commit (`restore_parts`, `restore_bulk`).
 
 ## Validation (one `is_valid` per module)
