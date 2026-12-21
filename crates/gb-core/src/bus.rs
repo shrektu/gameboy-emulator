@@ -149,6 +149,26 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
         self.t_cycles
     }
 
+    pub(crate) fn set_link_attached(&mut self, attached: bool) {
+        self.serial.set_link_attached(attached);
+    }
+
+    pub(crate) fn take_link_transfer(&mut self) -> Option<u8> {
+        self.serial.take_link_transfer()
+    }
+
+    pub(crate) fn receive_link_transfer(&mut self, byte: u8) -> u8 {
+        let received = self.serial.receive_link_transfer(byte);
+        if received.interrupt {
+            self.interrupts.request(Interrupt::SERIAL);
+        }
+        received.reply
+    }
+
+    pub(crate) fn receive_link_answer(&mut self, byte: u8) {
+        self.serial.receive_link_answer(byte);
+    }
+
     pub(crate) fn take_serial_output(&mut self) -> Option<u8> {
         self.serial.take_output()
     }

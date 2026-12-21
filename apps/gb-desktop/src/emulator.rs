@@ -13,6 +13,8 @@ use gb_host::slot::{SLOT_COUNT, Slot};
 use crate::audio::AudioOutput;
 use crate::battery::{self, LoadedSave};
 use crate::debugger::{DebugCommand, DebugSnapshot, SharedSnapshot};
+use crate::link::SessionLink;
+use crate::link::pump::Pump;
 use crate::session::{AudioState, BatteryState, Command, SaveFiles, Session, UiLink, lock};
 use crate::slots::{Notice, SharedNotice, SlotFiles};
 
@@ -157,6 +159,14 @@ impl EmulatorHandle {
 
     pub(crate) fn load_state(&self, slot: Slot) {
         let _ = self.tx.send(Command::LoadState(slot));
+    }
+
+    pub(crate) fn attach_link(&self, link: SessionLink) {
+        let _ = self.tx.send(Command::AttachLink(Pump::new(link)));
+    }
+
+    pub(crate) fn detach_link(&self) {
+        let _ = self.tx.send(Command::DetachLink);
     }
 
     pub fn set_buttons(&self, buttons: Buttons) {

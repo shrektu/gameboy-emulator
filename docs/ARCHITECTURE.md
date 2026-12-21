@@ -38,7 +38,8 @@ different target with different profiles. It depends on `gb-core` by path.
 | `ppu` | LCD mode state machine, scanline renderer, STAT and VBlank interrupts |
 | `apu` | four sound channels, frame sequencer, integer downsampling to the host sample rate |
 | `timer` | DIV and TIMA with the falling-edge behaviour of the hardware |
-| `joypad`, `serial` | P1 register and button state; serial port |
+| `joypad` | P1 register and button state |
+| `serial` | serial port (SB, SC) and the link port: bytes exchanged with a second console through the host, see "Link cable" below |
 | `interrupts` | IF and IE |
 | `model` | `Model` (`Dmg`, and `Cgb` behind the `cgb` feature) and `ModelSpec`, the per-model data: boot register values, initial timer counter, serial control and fast clock, DMA register |
 | `cgb` | CGB-only registers: KEY1 and the speed state, SVBK, RP and the plain registers FF72 to FF75 |
@@ -210,7 +211,7 @@ different target with different profiles. It depends on `gb-core` by path.
 - The core never panics on a state with a correct checksum. Types that cannot hold a bad value (`bool`, enums such as the CPU
   mode, the mapper variant and the colour mode, `Flags` that reject unknown bits) are refused by `postcard` while decoding; the
   rest is checked by one `is_valid` per module, called from `SystemBus::is_valid_parts` and `GameBoy::load_state`: CPU (EI delay),
-  timer (TAC, DIV-APU mask equal to the speed), serial (counter, fast clock equal to the machine's), joypad (select bits),
+  timer (TAC, DIV-APU mask equal to the speed), serial (counter, fast clock equal to the machine's, a counting transfer only with the start bits set), joypad (select bits),
   OAM DMA (index below 160), CGB DMA (destination below 0x2000, length, remaining bytes, handshake; idle unless the mode is
   Color), Color registers (WRAM bank, lock equal to the mode, no speed switch in the compatibility mode, default on the Dmg model),
   PPU (LY, dot, mode, mode 3 length, object count, VRAM bank, palette index, line number of the pending line, mode flags equal
@@ -303,6 +304,30 @@ window, the debugger window keeps F5, F10 and F11. Flow of a load:
    goal, resynchronises it and publishes a snapshot and the frame, and resets the pacing deadline. Paused stays paused.
 
 The `.sav` follows the loaded machine through the normal autosave. The notice is drawn right-aligned and truncated at the right end of the menu bar, so it covers no part of the picture. F2 and F4 count only a key press that is not a repeat and carries no modifier. Slot files are written on the emulator thread in command order, so a load never reads an older file than a save that came before it. The load backup has its own name, `.sav.before-load`, so it never replaces a save the battery code moved aside as `.sav.bak` because it was unreadable.
+
+### Link cable
+
+Core (`serial.rs`, M12 PR 3). Without a link the serial port is as it always was. The host calls
+`GameBoy::set_link_attached(true)` when a partner exists (host state, never saved). An internal-clock (master) transfer then
+puts its SB byte where `take_link_transfer` returns it once, and ends only when `receive_link_answer(byte)` has delivered the
+partner's byte and the normal 4096 T-cycles (128 with the CGB fast clock) have passed: SB takes the byte, SC bit 7 clears,
+SERIAL is requested, and the CPU never waits. The partner's transfer comes in as `receive_link_transfer(byte) -> u8`, which
+returns the answer at once: a console with SC bit 7 set and the external clock takes the byte and answers with its old SB;
+any other console answers 0xFF and changes nothing, so a master never waits for a partner that is merely not ready.
+`set_link_attached(false)` ends a waiting transfer with 0xFF, and so does a load: a started internal-clock transfer always gets at least one cycle, so no loadable state leaves a transfer that never ends. Nothing of the link is saved; the state format is unchanged.
+
+Desktop (`apps/gb-desktop/src/link.rs`, `link/`). Only the menu Link cable > Host... or Join... starts anything. Per link, a
+network thread (`link/net.rs`) reads the TCP socket (`std::net`, no new dependency) and a writer thread sends what the emulator
+thread queues. They talk to the emulator thread over two bounded channels: `NetCommand` (Transfer, Reply, Close) in and `NetEvent`
+(Linked, Transfer, Answer, Lost) out. The emulator thread never blocks on the socket: with a link it runs a frame in pieces of 64
+steps and calls `link::pump::Pump::pump` between them, waits up to 4 ms once per transfer for the answer, and waits for the frame
+deadline on the event channel instead of sleeping (`Session::idle_until`). The protocol is twelve-byte frames (magic "GB", kind, value, time)
+with a versioned Hello, Transfer (carrying the master's emulated time) and Answer; every Transfer gets one Answer and only one Transfer may be outstanding per direction
+(a second one ends the link); a side that gets a Transfer while its own is waiting answers it with its own byte, so crossed
+transfers swap bytes; a transfer with no answer for one second, or a closed or bad connection, ends the link (`Lost`), which detaches it
+and finishes a waiting master with 0xFF. A slave whose emulated clock is behind the Transfer's stamp first runs up to it (bounded by two frames), so it has re-armed before the master's next byte; the cycles are added to the frame deadline, so pacing sleeps longer afterwards (`Host::catch_up`, `Session::sleep_wall_clock`). A late slave (beyond the bound) delivers at once and re-anchors a signed offset, so later transfers catch up again. A paused window, or one stopped at a breakpoint, does not advance because of the link: the pump queues incoming events and applies them on resume, a debugger stop ends a catch-up at once, and `Lost` is still handled while paused. Pausing either window for longer than a second drops the link. The status shows at the right
+end of the menu bar. The decision is `vault/Decisions/ADR-0015 Link cable over TCP.md`. The
+browser host has no link.
 
 The debugger (`apps/gb-desktop/src/debugger/`) is split by who runs the code:
 

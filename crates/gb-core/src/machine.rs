@@ -173,6 +173,22 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> GameBoy<R, S> {
         }
     }
 
+    pub fn set_link_attached(&mut self, attached: bool) {
+        self.bus.set_link_attached(attached);
+    }
+
+    pub fn take_link_transfer(&mut self) -> Option<u8> {
+        self.bus.take_link_transfer()
+    }
+
+    pub fn receive_link_transfer(&mut self, byte: u8) -> u8 {
+        self.bus.receive_link_transfer(byte)
+    }
+
+    pub fn receive_link_answer(&mut self, byte: u8) {
+        self.bus.receive_link_answer(byte);
+    }
+
     pub fn take_serial_output(&mut self) -> Option<u8> {
         self.bus.take_serial_output()
     }

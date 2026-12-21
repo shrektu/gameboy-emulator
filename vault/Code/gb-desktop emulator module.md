@@ -1,6 +1,6 @@
 ---
 tags: [code, gb-desktop, threads]
-updated: 2026-12-18
+updated: 2026-12-21
 ---
 
 # gb-desktop emulator module
@@ -96,3 +96,7 @@ the first non-zero frame (2 s timeout), stops, and checks the `.sav` is 8 KiB wi
 ## Monochrome games in colour (follow-up to M11)
 
 `EmulatorHandle::start(path, ctx, colorize_monochrome)` builds the machine with `build_machine`: `GameBoy::with_model(..., Model::Cgb)` when the option is on (a monochrome ROM then runs in the DMG compatibility mode, a `.gbc` ROM as always), otherwise `GameBoy::new` as before. Battery saves use the same file in both modes. Test: `colorize_option_runs_a_monochrome_rom_in_compatibility_mode`.
+
+## M12, PR 3
+
+`EmulatorHandle::attach_link(SessionLink)` and `detach_link()` send the commands of the same name to the thread ([[gb-desktop session module]], [[gb-desktop link module]]).

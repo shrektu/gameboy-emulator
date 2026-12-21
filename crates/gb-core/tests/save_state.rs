@@ -376,3 +376,29 @@ fn damaged_and_hostile_states_never_panic_and_never_change_the_machine_on_error(
     }
     assert!(accepted > 0, "some flips only change plain data");
 }
+
+#[cfg(feature = "cgb")]
+#[test]
+fn state_saved_before_the_link_port_still_loads() {
+    const SB_ADDR: u16 = 0xFF01;
+    const SC_ADDR: u16 = 0xFF02;
+    const TRANSFER_BIT: u8 = 0x80;
+    const MAX_STEPS: usize = 20_000;
+    let program = [
+        0x3E, 0x11, 0xEA, 0x01, 0xFF, 0x3E, 0x81, 0xEA, 0x02, 0xFF, 0x18, 0xFE,
+    ];
+    let mut rom = vec![0u8; 32 * 1024];
+    rom[0x100..0x100 + program.len()].copy_from_slice(&program);
+    common::write_header_checksum(&mut rom);
+    let mut gb = common::game_boy(rom);
+
+    gb.load_state(include_bytes!("data/v1-serial-transfer.state"))
+        .expect("a state of the first format version loads");
+    assert_ne!(gb.peek(SC_ADDR) & TRANSFER_BIT, 0);
+    for _ in 0..MAX_STEPS {
+        gb.step();
+    }
+
+    assert_eq!(gb.peek(SC_ADDR) & TRANSFER_BIT, 0);
+    assert_eq!(gb.peek(SB_ADDR), 0xFF);
+}

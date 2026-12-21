@@ -72,7 +72,7 @@ impl<R: Deref<Target = [u8]>, S: DerefMut<Target = [u8]>> SystemBus<R, S> {
     pub(crate) fn restore_parts(&mut self, parts: BusParts) {
         self.interrupts = parts.interrupts;
         self.timer = parts.timer;
-        self.serial = parts.serial;
+        self.serial.restore(parts.serial);
         self.ppu.restore(parts.ppu);
         self.apu.restore(parts.apu);
         self.dma = parts.dma;

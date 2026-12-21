@@ -8,7 +8,7 @@ Status: M9. The DMG core passes dmg-acid2, the blargg screenshot, timing and `dm
 
 Game Boy Color (M11, done): both apps start a `.gbc` game in colour (the core's `cgb` feature is on there) with VRAM DMA, double speed and the Color's sound differences, `cgb-acid2` matches its reference picture and blargg `cgb_sound` passes. The desktop debugger's Graphics tab shows both VRAM banks, the CGB palettes and the tile attributes. The speed switch pauses only the CPU, for 0x8000 M-cycles of the new speed, and four of the six AGE `spsw-*` ROMs pass (`spsw-tima-cgbE` and `spsw-mode0` do not). A monochrome game runs grey on the Game Boy model by default; to see it as the Color shows it (the default compatibility palettes: green and blue background, light-red objects), tick "Monochrome games in colour" in the desktop app's Emulation menu or on the web page before loading the ROM (it applies to the next ROM and the running game is not restarted; the web page remembers the choice). The Color's per-title palettes are not available, so every game gets the same default palettes. The other known gaps are listed in the vault.
 
-Save states (M12, in progress): the core can save the whole machine into a byte buffer and load it back (`save-state` cargo feature of `gb-core`, merged as PR #18, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)), and both apps offer four save state slots per game (see below). The link cable is still to come.
+Save states and link cable (M12, done): the core can save the whole machine into a byte buffer and load it back (`save-state` cargo feature of `gb-core`, merged as PR #18, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)), and both apps offer four save state slots per game (see below). The core also has a link port (a second console, the external clock) and the desktop app links two windows over TCP, on one PC or on a local network (see below). The browser has no link cable.
 
 ## Layout
 
@@ -65,6 +65,15 @@ debugger open its views follow the loaded machine and the breakpoints stay.
 
 Before a load replaces the cartridge RAM, the current battery save is written and a copy is kept as `game.sav.before-load`: the first load after a ROM is opened always makes a backup; a later load makes one only when the RAM differs from the one the last load produced and the game has run for at least a minute since that load (paused time does not count). Three copies are kept, newest first (`.before-load`, `.before-load.2`, `.before-load.3`), and a copy identical to the newest is not added again. A state that is damaged or belongs to another game or mode is refused before the backup is made, and so is a load whose backup cannot be written. Copies fill free places first and the oldest is replaced only when all three exist. To get progress back, quit the app and rename one of them to `game.sav`. After a load the `.sav` follows the loaded game through the normal autosave. F2 and F4 act once per press and only without Ctrl, Alt, Shift or Meta.
 
+Link cable: the **Link cable** menu links two windows (two copies of the app, on one PC or on two PCs of a local
+network) with a TCP connection, and only after you ask for it. One player chooses **Host…**, keeps or changes the port
+(default 5757) and reads the address the dialog shows (for example `192.168.1.20:5757`); the other chooses **Join…**
+and types that address (the port may be left out). The message at the right end of the menu bar says "Waiting for a
+partner on port 5757", "Linked" or "Link lost". **Disconnect**, closing the ROM and opening another ROM end the link. Both
+players need a game that supports the cable, with the link started in the game (trade rooms, two-player modes), the
+same way as with two real consoles. A byte takes at least the time of a real transfer. If the partner does not answer for one second (the window is paused or stopped at a breakpoint, closed or frozen, or the network drops) the link is lost and the game goes on alone, so pausing either window for more than a second ends the link. There is no authentication or encryption: the host's port is open to the local network while it waits. Press Enter in the dialog to Start or Connect. The wire protocol is in
+`vault/Decisions/ADR-0015 Link cable over TCP.md`.
+
 ## Browser page
 
 Needs the Rust toolchain from above, `wasm-pack` 0.15, Node (version in `apps/gb-web/www/.node-version`) and
@@ -114,7 +123,7 @@ that the desktop app can read: put it next to the ROM under the same name (`game
 - [x] M9: debugger in the desktop app
 - [ ] M10: handheld firmware on a dev board with LCD, I2S audio, SD card and ROM menu
 - [x] M11: Game Boy Color; passes `cgb-acid2` (colour picture, CGB DMA, double speed, APU differences and debugger support done; known gaps in the vault)
-- [ ] M12: save states and link cable
+- [x] M12: save states and link cable (desktop only; no browser link, printer or infrared)
 - [ ] M13: handheld PCB
 
 ## ROMs
