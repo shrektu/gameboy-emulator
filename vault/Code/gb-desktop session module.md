@@ -1,6 +1,6 @@
 ---
 tags: [code, gb-desktop, threads]
-updated: 2026-12-18
+updated: 2026-12-21
 ---
 
 # gb-desktop session module
@@ -34,11 +34,12 @@ when the thread starts.
 
 ## Behaviour
 
-- `run`: drains commands, blocks on `recv` while paused, renders a frame with `RgbaVideoSink::render_until` (with the audio
+- `run`: drains commands, waits while paused (`wait_paused`: blocking `recv`, or a 50 ms `recv_timeout` that pumps the link when one is attached, so `Lost` is handled while paused; a link never advances a paused machine), renders a frame with `RgbaVideoSink::render_until` (with the audio
   sink while the audio is active, `NullAudio` otherwise; the stop callback is the `DebugControl` one while a debugger
   is attached and never stops otherwise), copies the picture to the shared buffer, requests a repaint and, when
   the run was stopped by a breakpoint, calls `set_paused(true)` and skips pacing. Otherwise it publishes the debug
   snapshot, runs `maybe_save` and paces.
+- A debugger stop during a link catch-up sets `halted`: the catch-up ends, the pump holds further events, `render_frame` returns stopped, and `run` pauses before any further link pumping. `set_paused` clears `halted`.
 - `apply_command` is a dispatcher: `SetButtons` goes to the machine, `SetPaused` to `set_paused`, `Stop` to
   `shut_down`, which ends the thread.
 - `set_paused` updates the pause state, calls `set_muted` and clears the debugger's goal when pausing. On the
@@ -74,3 +75,11 @@ when the thread starts.
 ## Tests
 
 The slot flow is tested through `EmulatorHandle` in [[gb-desktop emulator module]]. Otherwise none of its own; the two thread tests in `emulator.rs` and the debugger tests in `debugger/session_tests.rs` run through it ([[Test suites]]).
+
+## M12, PR 3 (link)
+
+`Command` gained `AttachLink(Pump)` and `DetachLink`; `Session` holds `link: Option<Pump>` ([[gb-desktop link module]]). While a link is held `render_frame` runs the frame in pieces of `LINK_POLL_STEPS` (64) steps (`render_piece`; the stop callback counts steps after the debugger's check, and a piece that ended only because of the count is not reported as a stop). Between pieces it calls `pump_link` (events in, the console's outgoing byte out) and `await_link_answer` (once per transfer, waits up to 4 ms for the answer; a frame is a burst much faster than real time, so this costs no pacing). Without a link the frame runs in one piece as before. `drain_commands` and the end of every frame pump the link too. The sleep to the frame deadline is `Session::sleep_wall_clock`, which calls `idle_until`: with a link it waits on the event channel (`recv_timeout`) and handles every event as it comes, without a link it sleeps as before. A `Lost` event or a closed channel detaches the link, which finishes a waiting master with 0xFF. While paused (or stopped at a breakpoint) the thread blocks on its command channel and handles no link events; the partner times out after a second and the link is dropped.
+
+## M12, PR 3 (time synchronisation)
+
+`Session` implements `link::pump::Host`: `catch_up(cycles)` runs `render_piece(Some(32))` until the cycles are done, publishes the picture when a frame ends, adds the cycles to `backup_rule` and to `deadline`, so the next sleep is longer by exactly that much. `pace_frame` now calls `sleep_wall_clock`, which without a link sleeps once as before and with a link sleeps in slices of 8 ms (`IDLE_SLICE`, waiting on the link channel, so a partner's Transfer is answered at once) and between slices drains commands and runs `housekeeping` (debugger snapshot and battery autosave, at most once per frame time); without the slices a partner that sends back to back keeps extending the deadline and the main loop never runs. The link lives in `Option<Pump>` and is taken out while it drives the session (`drive_link`), so the catch-up can borrow the session.

@@ -1,6 +1,6 @@
 ---
 tags: [code, gb-desktop, ui]
-updated: 2026-12-18
+updated: 2026-12-21
 ---
 
 # gb-desktop app module
@@ -68,3 +68,7 @@ None (the window is not tested automatically).
 ## Monochrome games in colour (follow-up to M11)
 
 The Emulation menu has a checkbox "Monochrome games in colour" (`colorize_monochrome`, off at start, not stored between runs; the app stores no settings). Its hover text says it applies to the next ROM that is opened and the running game is not restarted. `open_rom` passes the value to `EmulatorHandle::start` ([[gb-desktop emulator module]]).
+
+## M12, PR 3 (link cable menu)
+
+`GbApp` holds a `LinkUi` ([[gb-desktop link module]]): the menu "Link cable" sits between Emulation and Debug, its dialog is drawn after the debugger, `close_rom` disconnects the link first, and the menu bar shows the link status ("Waiting for a partner on port N", "Linked", "Link lost") at the right end whenever no timed notice is shown; a timed notice (a slot message) takes the place for its four seconds.

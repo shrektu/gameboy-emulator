@@ -1,6 +1,6 @@
 ---
 tags: [testing, results]
-updated: 2026-12-18
+updated: 2026-12-21
 ---
 
 # Test results
@@ -278,3 +278,17 @@ Final results of the branch (2026-12-21):
 | Desktop window on Xvfb | Shift+F2/F4 ignored, a held F4 loads once, a paused load shows the picture and stays paused, the notice sits in the menu bar |
 | Desktop backups | a damaged state three times leaves [3,2,1]; a gap at rank 2 fills without dropping rank 3 |
 | Reviews | Opus PASS in rounds 4 and 5 (Codex was out of its spend limit) |
+
+## M12 (link cable, PR 3 of 3)
+
+On `feature/link-cable` (2026-12-21, from master `1de92fc`): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo clippy -p gb-core --all-targets -- -D warnings` with no features, `cgb`, `save-state` and `cgb,save-state`, `cargo test --workspace`, `cargo test -p gb-core` in the same four feature sets, and the cross builds of `gb-core` for thumbv6m-none-eabi, thumbv8m.main-none-eabihf and wasm32-unknown-unknown (three feature sets each) all exit 0; the web job (`pnpm install --frozen-lockfile`, `build:wasm`, `build`, `format:check`) exits 0.
+
+| Check | Result |
+| --- | --- |
+| `gb-core` link tests | 6 pass with `save-state` (5 without it), plus two unit tests in `serial.rs` and one state test of the previous format; the existing blargg (41) and mooneye (7) runs, which read text through `take_serial_output`, pass unchanged |
+| `gb-desktop` tests | 26 pass and 1 ignored (9 new in `link/`: `tests.rs` has 6, the whole file takes about 1 s because one test waits for the 1 s timeout; `sessions.rs` has 3: two real sessions exchanging every byte, the far-behind recovery and the paused session, together about 1.2 s; the ignored one is the throughput measurement) |
+| `link/sessions.rs` repeated | 20 of 20 alone, 24 of 24 with 8 copies in parallel on 8 cores (16 session threads); with 16 copies in parallel about half fail, from consoles more than two frames behind (counted, answered 0xFF) |
+| `gb-host` and `gb-web` tests | 10 and 5 pass, unchanged |
+| Save state | `FORMAT_VERSION` stays 1; a state written by master's serializer (`1de92fc`) in the middle of a transfer is byte-identical to the one this branch writes and loads; a state saved with a waiting master loads and the transfer ends with 0xFF |
+| Throughput (`link/throughput.rs`, ignored; two real session loops over loopback, back-to-back transfers) | before: 65 and 66 per second; first version: master about 1000, slave received 300 to 530 (the rest answered 0xFF); with time synchronisation: master 988 to 1002 and slave 1000 to 1006 per second (hardware 1024) |
+| Menu, dialogs, two real windows, a real game over the link, pause of one window, closing a window while linked | not run: no window was opened in this change |

@@ -1,6 +1,6 @@
 ---
 tags: [code, gb-desktop, host, desktop]
-updated: 2026-12-18
+updated: 2026-12-21
 ---
 
 # gb-desktop overview
@@ -30,6 +30,7 @@ covers the browser; the desktop stack is in `docs/ARCHITECTURE.md`.
 | `src/audio.rs` | 271 | [[gb-desktop audio module]]: cpal output and ring buffer |
 | `src/input.rs` | 99 | [[gb-desktop input module]]: keyboard and gamepad to `Buttons` |
 | `src/battery.rs` | 219 | [[gb-desktop battery module]]: `.sav` files |
+| `src/link.rs`, `src/link/` | 6 files | [[gb-desktop link module]]: the Link cable menu, the TCP thread, the protocol |
 | `src/slots.rs` | 100 | [[gb-desktop slots module]]: the four save state files, the notice mailbox |
 | `src/test_support.rs` | 14 | test only: `unique_temp_dir` |
 
@@ -92,3 +93,7 @@ since M9 also the debugger tests ([[Test suites]], [[Test results]]). The window
   `.sav`, a gamepad press and release inside one UI frame, one stale frame when the LCD turns off mid-frame.
 - Manual check: on 2026-12-15 the window showed the correct dmg-acid2 picture. Input devices, pause, scaling and
   battery saves in the running app were not reported as checked.
+
+## M12, PR 3
+
+New module `link` ([[gb-desktop link module]], [[ADR-0015 Link cable over TCP]]): Link cable menu, a TCP link between two windows on its own thread, protocol version 1. `std::net` only, no new dependency.

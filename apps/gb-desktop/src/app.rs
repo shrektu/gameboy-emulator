@@ -12,6 +12,7 @@ use crate::battery::unix_timestamp_now;
 use crate::debugger::{DebugCommand, DebuggerWindow};
 use crate::emulator::EmulatorHandle;
 use crate::input::InputState;
+use crate::link::ui::LinkUi;
 use crate::slots::Notice;
 
 pub const DEFAULT_SCALE: usize = 4;
@@ -87,6 +88,7 @@ pub struct GbApp {
     active_slot: Slot,
     slot_times: [Option<u64>; SLOT_COUNT],
     notice: Option<ShownNotice>,
+    link: LinkUi,
 }
 
 impl GbApp {
@@ -105,6 +107,7 @@ impl GbApp {
             active_slot: Slot::default(),
             slot_times: [None; SLOT_COUNT],
             notice: None,
+            link: LinkUi::new(),
         }
     }
 
@@ -129,6 +132,7 @@ impl GbApp {
     }
 
     fn close_rom(&mut self) {
+        self.link.disconnect(self.emulator.as_ref());
         if let Some(mut emu) = self.emulator.take() {
             self.save_warning = emu.stop();
         }
@@ -314,6 +318,8 @@ impl GbApp {
                         .on_hover_text(COLORIZE_HOVER);
                 });
 
+                self.link.draw_menu(ui, self.emulator.as_ref());
+
                 ui.menu_button("Debug", |ui| {
                     let has_rom = self.emulator.is_some();
                     let open = self.debugger.is_some();
@@ -338,6 +344,8 @@ impl GbApp {
 
                 if let Some(shown) = self.notice.as_ref() {
                     draw_notice(ui, &shown.notice);
+                } else if let Some(notice) = self.link.status_notice() {
+                    draw_notice(ui, &notice);
                 }
             });
         });
@@ -373,6 +381,7 @@ impl eframe::App for GbApp {
         self.update_texture(&ctx);
 
         self.show_debugger(&ctx);
+        self.link.show_dialog(&ctx, self.emulator.as_ref());
 
         egui::CentralPanel::default()
             .frame(egui::Frame::central_panel(ui.style()).inner_margin(0.0))

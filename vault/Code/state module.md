@@ -1,6 +1,6 @@
 ---
 tags: [code, state, save-state, m12]
-updated: 2026-12-18
+updated: 2026-12-21
 ---
 
 # state module
@@ -69,3 +69,7 @@ and are described in [[Test results]].
 - The load recomputes the ROM checksum every time (a pass over the ROM); a host that loads often could keep it.
 - Older format versions are rejected, not migrated, because only version 1 exists.
 - A state saved with the `cgb` feature does not load into a build without it, and the other way round (`OtherBuild`).
+
+## M12, PR 3
+
+`Serial` gained an unsaved `LinkPort` (`serde(skip)`), so the format and `FORMAT_VERSION` 1 are unchanged. The bus restores the serial port through `Serial::restore`, which keeps the host's link flag and gives a started internal-clock transfer at least one cycle, so a saved waiting master ends with 0xFF ([[serial module]], [[ADR-0015 Link cable over TCP]]). `tests/data/v1-serial-transfer.state` is a state written by the serializer of master `1de92fc` in the middle of a transfer; a test loads it.

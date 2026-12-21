@@ -4,6 +4,7 @@ mod battery;
 mod debugger;
 mod emulator;
 mod input;
+mod link;
 mod session;
 mod slots;
 #[cfg(test)]
